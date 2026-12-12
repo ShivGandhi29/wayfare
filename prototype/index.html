@@ -41,7 +41,8 @@ body{
   background:#efe6e6; color:var(--ink); font:16px/1.5 Inter,system-ui,sans-serif;
   -webkit-font-smoothing:antialiased;
 }
-:root[data-theme="dark"] body, @media (prefers-color-scheme:dark){ body{background:#0b0809} }
+:root[data-theme="dark"] body{background:#0b0809}
+@media (prefers-color-scheme:dark){ :root:not([data-theme="light"]) body{background:#0b0809} }
 h1,h2,h3,h4{font-family:"Barlow Condensed",Inter,sans-serif;line-height:1.08;margin:0;font-weight:700}
 button,input{font:inherit;color:inherit}
 a{color:var(--red);text-decoration:none}
