@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wayfare — click-through prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@500&display=swap" rel="stylesheet">
+<style>
+/* ---------- tokens ---------- */
+:root{
+  color-scheme: light;
+  --bg:#ffffff; --panel:#fbf5f5; --ink:#1d1416; --soft:#6b5d60; --line:#eadfe0;
+  --red:#b8141d; --hero:#b8141d; --suggest:#0b5d66; --suggest-bg:#e3f1f2;
+  --book:#ffc93c; --book-ink:#2a1d00;
+  --warn:#9a5b00; --warn-bg:#fff6da; --blocker:#b8141d; --blocker-bg:#fde8e8; --info:#3a5a8a; --info-bg:#eaf0fb;
+  --d-tokyo:#c4161f; --d-kyoto:#5a4bb5; --d-nara:#2f7d4a; --d-osaka:#e0761c;
+  --radius-sm:8px; --radius-md:12px; --radius-lg:20px;
+  --shadow: 0 1px 3px rgba(20,10,10,.08), 0 10px 24px -12px rgba(20,10,10,.18);
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --bg:#141012; --panel:#1d1719; --ink:#f2eaea; --soft:#b8aaad; --line:#33292b;
+  --red:#ef5a52; --hero:#4d0b10; --suggest:#62b9c0; --suggest-bg:#15292b;
+  --warn-bg:#2b2410; --blocker-bg:#311414; --info-bg:#15202f;
+  --shadow: 0 1px 3px rgba(0,0,0,.4), 0 10px 24px -12px rgba(0,0,0,.5);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme: dark;
+    --bg:#141012; --panel:#1d1719; --ink:#f2eaea; --soft:#b8aaad; --line:#33292b;
+    --red:#ef5a52; --hero:#4d0b10; --suggest:#62b9c0; --suggest-bg:#15292b;
+    --warn-bg:#2b2410; --blocker-bg:#311414; --info-bg:#15202f;
+    --shadow: 0 1px 3px rgba(0,0,0,.4), 0 10px 24px -12px rgba(0,0,0,.5);
+  }
+}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{
+  background:#efe6e6; color:var(--ink); font:16px/1.5 Inter,system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+:root[data-theme="dark"] body, @media (prefers-color-scheme:dark){ body{background:#0b0809} }
+h1,h2,h3,h4{font-family:"Barlow Condensed",Inter,sans-serif;line-height:1.08;margin:0;font-weight:700}
+button,input{font:inherit;color:inherit}
+a{color:var(--red);text-decoration:none}
+.jp{font-family:"Noto Sans JP",sans-serif;font-weight:500}
+:focus-visible{outline:3px solid var(--book);outline-offset:2px;border-radius:4px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+svg.ic{width:1.25em;height:1.25em;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;vertical-align:-0.22em;flex:none}
+
+/* ---------- lab chrome (the harness around the prototype, not part of the app) ---------- */
+.lab-bar{
+  position:sticky;top:0;z-index:50;background:var(--ink);color:#fff;
+  display:flex;align-items:center;gap:14px;padding:8px 16px;font-size:13px;flex-wrap:wrap;
+}
+:root[data-theme="dark"] .lab-bar{background:#000}
+.lab-bar b{font-family:"Barlow Condensed";font-size:16px;font-weight:700;letter-spacing:.2px}
+.lab-bar .spacer{flex:1}
+.seg{display:inline-flex;background:rgba(255,255,255,.12);border-radius:999px;padding:2px}
+.seg button{border:0;background:none;color:#fff;padding:6px 12px;border-radius:999px;cursor:pointer;font-size:13px;font-weight:500;opacity:.75}
+.seg button[aria-pressed="true"]{background:#fff;color:#1d1416;opacity:1}
+.lab-note{color:rgba(255,255,255,.65);font-size:12px}
+
+/* ---------- device shells ---------- */
+.stage{min-height:calc(100vh - 41px);display:flex;justify-content:center;padding:28px 16px 60px}
+body[data-device="web"] .stage{padding:0}
+
+.phone{
+  width:390px;height:844px;background:var(--bg);border-radius:46px;
+  box-shadow:0 0 0 12px #0b0809,0 30px 60px -20px rgba(0,0,0,.5);
+  overflow:hidden;position:relative;display:flex;flex-direction:column;
+}
+.phone .notch{position:absolute;top:0;left:50%;transform:translateX(-50%);width:120px;height:28px;background:#0b0809;border-radius:0 0 16px 16px;z-index:40}
+.phone .home-indicator{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:120px;height:5px;border-radius:3px;background:var(--ink);opacity:.25;z-index:40}
+body[data-device="web"] .phone{display:none}
+
+.web-shell{display:none}
+body[data-device="web"] .web-shell{display:flex;width:100%;min-height:calc(100vh - 41px);background:var(--bg)}
+.web-shell .sidebar{width:248px;flex:none;border-right:1px solid var(--line);padding:20px 12px;display:flex;flex-direction:column;gap:4px;background:var(--panel)}
+.web-shell .sidebar .brand{display:flex;align-items:center;gap:10px;padding:8px 10px 20px;font-family:"Barlow Condensed";font-size:22px;font-weight:700;color:var(--red)}
+.web-shell main{flex:1;min-width:0;overflow:auto}
+
+/* ---------- app frame (shared by both shells) ---------- */
+.app{display:flex;flex-direction:column;height:100%;background:var(--bg)}
+.topbar{
+  display:flex;align-items:center;gap:10px;padding:14px 16px 10px;flex:none;
+}
+.phone .topbar{padding-top:40px}
+.topbar h1{font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar .sub{font-size:13px;color:var(--soft);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar > div{min-width:0;flex:1}
+.iconbtn{
+  width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:var(--bg);
+  display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none;color:var(--ink);
+}
+.iconbtn:hover{background:var(--panel)}
+.topbar .spacer{flex:1}
+.avatars{display:flex}
+.avatar{
+  width:28px;height:28px;border-radius:50%;border:2px solid var(--bg);background:var(--line);
+  display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;margin-left:-8px;color:var(--ink);
+}
+.sync-pill{
+  display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;
+  padding:4px 10px 4px 8px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--soft);
+}
+.sync-pill.ok{color:#2f7d4a}
+.sync-pill.pending{color:var(--warn)}
+.sync-pill svg{width:14px;height:14px}
+
+.content{flex:1;overflow:auto;padding:4px 16px 100px;-webkit-overflow-scrolling:touch}
+body[data-device="web"] .content{padding:24px 40px 60px;max-width:1240px}
+.screen{display:none}
+.screen.active{display:block}
+.section-title{font-size:15px;color:var(--soft);font-weight:600;margin:22px 0 10px}
+.section-title:first-child{margin-top:4px}
+
+/* bottom tabs (phone) */
+.tabbar{
+  flex:none;display:flex;border-top:1px solid var(--line);background:var(--bg);
+  padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));
+}
+body[data-device="web"] .tabbar{display:none}
+.tab{
+  flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;
+  border:0;background:none;color:var(--soft);cursor:pointer;border-radius:10px;min-height:44px;
+}
+.tab[aria-current="true"]{color:var(--red)}
+.tab span{font-size:11px;font-weight:600}
+
+/* sidebar nav (web) */
+.navlink{
+  display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;color:var(--ink);
+  font-size:15px;font-weight:500;cursor:pointer;border:0;background:none;width:100%;text-align:left;
+}
+.navlink:hover{background:var(--line)}
+.navlink[aria-current="true"]{background:var(--red);color:#fff}
+.navlink .badge{margin-left:auto}
+.navgroup-label{font-size:12px;color:var(--soft);font-weight:600;padding:16px 12px 6px}
+
+.badge{
+  display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;
+  border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;padding:0 5px;
+}
+
+/* ---------- shared components ---------- */
+.hero{background:var(--hero);color:#fff;border-radius:var(--radius-lg);padding:20px;margin:6px 0 18px;position:relative;overflow:hidden}
+.hero .row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.hero h2{font-size:26px}
+.hero p{margin:6px 0 0;color:#ffe9e7;font-size:14px;max-width:46ch}
+.hero .count{text-align:right;flex:none}
+.hero .count b{display:block;font-family:"Barlow Condensed";font-size:40px;line-height:.9;color:var(--book)}
+.hero .count span{font-size:12px;color:#ffe9e7}
+.strip{display:flex;gap:4px;margin-top:18px;overflow-x:auto;padding-bottom:2px;scroll-snap-type:x proximity}
+body[data-device="web"] .strip{display:grid;grid-template-columns:repeat(14,1fr);overflow:visible}
+.strip button{
+  border:0;border-top:4px solid var(--c);border-radius:6px;background:rgba(255,255,255,.12);
+  color:#fff;padding:6px 10px 8px;text-align:center;cursor:pointer;min-height:44px;flex:none;width:52px;scroll-snap-align:start;
+}
+body[data-device="web"] .strip button{width:auto;padding:6px 2px 8px}
+.strip button:hover{background:rgba(255,255,255,.22)}
+.strip .d{display:block;font-family:"Barlow Condensed";font-weight:700;font-size:16px}
+.strip .w{display:block;font-size:10px;opacity:.8}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:12px;color:#ffe9e7}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c);margin-right:5px;vertical-align:-1px}
+
+.card{background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-md);padding:14px}
+.day-card{border:1px solid var(--line);border-left-width:7px;border-left-color:var(--c);border-radius:var(--radius-md);margin-bottom:14px;overflow:hidden;background:var(--bg)}
+.day-card header{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--panel);cursor:pointer;border:0;width:100%;text-align:left}
+.day-card .date{font-family:"Barlow Condensed";font-weight:700;font-size:17px;color:var(--c);flex:none}
+.day-card h3{font-size:17px;flex:1}
+.day-card .dest{font-size:12px;color:var(--soft);flex:none}
+.tag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--c);color:#fff;flex:none}
+.day-card .slots{display:grid;gap:0}
+body[data-device="web"] .day-card .slots{grid-template-columns:repeat(3,1fr)}
+.slot{padding:12px 14px;border-top:1px solid var(--line)}
+.slot h4{margin:0 0 6px;font-size:12px;font-weight:700;color:var(--soft)}
+.slot ul{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:14px}
+.item-plan b{font-weight:600}
+.item-suggest{background:var(--suggest-bg);border-radius:8px;padding:6px 8px;color:var(--suggest)}
+.item-suggest .lbl{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;margin-bottom:2px}
+.flagbar{display:flex;gap:8px;align-items:flex-start;padding:10px 14px;border-top:1px solid var(--line);font-size:13px}
+.flagbar.warn{background:var(--warn-bg);color:var(--warn)}
+.flagbar.blocker{background:var(--blocker-bg);color:var(--blocker)}
+.flagbar.info{background:var(--info-bg);color:var(--info)}
+.flagbar svg{flex:none;margin-top:1px}
+.flagbar b{display:block;color:var(--ink);font-size:13px;margin-bottom:1px}
+
+.chip-row{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 16px}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 14px;border-radius:999px;
+  border:1px solid var(--line);background:var(--bg);font-size:13px;font-weight:600;cursor:pointer;color:var(--ink);
+}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.search{
+  display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:999px;
+  padding:8px 14px;margin-bottom:14px;background:var(--bg);
+}
+.search input{border:0;background:none;flex:1;font-size:15px;outline:0;color:var(--ink)}
+.search svg{color:var(--soft)}
+
+.place-grid{display:grid;gap:10px;grid-template-columns:1fr}
+body[data-device="web"] .place-grid{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.place-card{border:1px solid var(--line);border-radius:var(--radius-md);padding:12px 14px;display:flex;flex-direction:column;gap:3px}
+.place-card .top{display:flex;justify-content:space-between;gap:8px}
+.place-card b{font-size:15px}
+.place-card .jp{color:var(--soft);font-size:13px}
+.place-card p{margin:2px 0 0;font-size:13px;color:var(--soft)}
+.place-card .links{display:flex;gap:12px;margin-top:8px;font-size:12px;font-weight:700}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);flex:none;margin-top:4px}
+
+.checklist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.checklist li{display:grid;grid-template-columns:28px 1fr;gap:10px;border:1px solid var(--line);border-radius:var(--radius-md);padding:12px}
+.checklist li.done{opacity:.55}
+.checklist li.done b{text-decoration:line-through}
+.checklist input{width:22px;height:22px;accent-color:var(--red)}
+.checklist b{display:block;font-size:14.5px}
+.checklist .when{display:inline-block;font-size:11px;font-weight:700;background:var(--book);color:var(--book-ink);border-radius:4px;padding:1px 7px;margin:3px 0}
+.checklist .when.ok{background:var(--line);color:var(--ink)}
+.checklist p{margin:2px 0 0;font-size:13px;color:var(--soft)}
+.progress-pill{font-family:"Barlow Condensed";font-weight:700;font-size:26px;color:var(--red)}
+.progress-pill small{font-family:Inter;font-size:12px;color:var(--soft);font-weight:500;margin-left:4px}
+
+.booking-group h3{font-size:18px;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+.booking-group h3 .avatar{margin-left:0}
+table.book{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:22px}
+table.book th{text-align:left;font-size:11px;color:var(--soft);font-weight:700;padding:6px 6px;border-bottom:1px solid var(--line)}
+table.book td{padding:9px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+
+.member-row{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}
+.member-row .avatar{width:40px;height:40px;font-size:14px;margin-left:0}
+.member-row .meta{flex:1}
+.member-row .meta b{display:block;font-size:15px}
+.member-row .meta span{font-size:12px;color:var(--soft)}
+.role-pill{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--panel);border:1px solid var(--line)}
+.invite-box{display:flex;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-md);padding:12px;margin:14px 0}
+.invite-box code{flex:1;font:600 15px ui-monospace,monospace;letter-spacing:.5px}
+
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0 18px;
+  border-radius:999px;border:0;background:var(--red);color:#fff;font-weight:700;font-size:14px;cursor:pointer;
+}
+.btn:hover{filter:brightness(1.08)}
+.btn.ghost{background:none;border:1px solid var(--line);color:var(--ink);font-weight:600}
+.btn.teal{background:var(--suggest);color:#fff}
+.btn.sm{min-height:36px;padding:0 13px;font-size:13px}
+.btn[disabled]{opacity:.5;cursor:default}
+.btnrow{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
+
+.review-item{border:1px solid var(--line);border-radius:var(--radius-md);padding:14px;margin-bottom:12px}
+.review-item.suggest{border-color:var(--suggest);background:var(--suggest-bg)}
+.review-item.blocker{border-color:var(--blocker);background:var(--blocker-bg)}
+.review-item.warn{border-color:var(--warn);background:var(--warn-bg)}
+.review-item.info{border-color:var(--info);background:var(--info-bg)}
+.review-item .lbl{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;text-transform:none;margin-bottom:6px}
+.review-item .lbl.suggest{color:var(--suggest)}
+.review-item .lbl.blocker{color:var(--blocker)}
+.review-item .lbl.warn{color:var(--warn)}
+.review-item .lbl.info{color:var(--info)}
+.review-item h4{font-size:15.5px;margin-bottom:3px}
+.review-item p{margin:0 0 2px;font-size:13.5px;color:var(--soft)}
+.review-item .rationale{font-size:12.5px;color:var(--soft);font-style:italic;margin-top:6px}
+.review-item.resolved{opacity:.5}
+
+.map-wrap{position:relative;height:480px;border:1px solid var(--line);border-radius:var(--radius-lg);overflow:hidden;
+  background-color:var(--panel);background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:34px 34px}
+.map-pin{position:absolute;width:16px;height:16px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);cursor:pointer;transform:translate(-50%,-50%)}
+.map-pin.stay{border-radius:5px;width:20px;height:20px}
+.map-banner{position:absolute;left:10px;top:10px;right:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:12.5px;color:var(--soft);display:flex;gap:8px;align-items:center}
+.map-sheet{position:absolute;left:10px;right:10px;bottom:10px;background:var(--bg);border:1px solid var(--line);border-left:5px solid var(--c);border-radius:12px;padding:12px 40px 12px 14px;box-shadow:var(--shadow);display:none}
+.map-sheet.open{display:block}
+.map-sheet .x{position:absolute;right:4px;top:4px;width:36px;height:36px;border:0;background:none;color:var(--ink);cursor:pointer}
+.map-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:13px;color:var(--soft)}
+.map-legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px;background:var(--c)}
+
+.field{margin-bottom:16px}
+.field label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+.field .inputwrap{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;padding:0 8px 0 14px}
+.field input{border:0;outline:0;flex:1;min-height:46px;background:none;color:var(--ink);font-size:15px}
+.field .help{font-size:12.5px;color:var(--soft);margin-top:6px}
+.callout{border-radius:var(--radius-md);padding:12px 14px;font-size:13.5px;margin-bottom:16px;display:flex;gap:10px}
+.callout.info{background:var(--info-bg);color:var(--info)}
+.callout.warn{background:var(--warn-bg);color:var(--warn)}
+.callout svg{flex:none;margin-top:1px}
+.callout div b{display:block;color:var(--ink);margin-bottom:2px;font-size:13.5px}
+.model-list{display:grid;gap:6px;margin-top:10px}
+.model-list li{display:flex;justify-content:space-between;border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13.5px;list-style:none}
+.model-list li b{font-weight:600}
+.usage-row{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.empty{text-align:center;padding:40px 20px;color:var(--soft)}
+.empty svg{width:40px;height:40px;margin-bottom:10px}
+
+.trips-list{display:grid;gap:12px}
+.trip-row{border:1px solid var(--line);border-radius:var(--radius-md);padding:14px;display:flex;gap:12px;align-items:center;cursor:pointer;background:var(--bg);text-align:left;width:100%}
+.trip-row:hover{background:var(--panel)}
+.trip-row .swatch{width:6px;height:44px;border-radius:4px;flex:none}
+.trip-row h3{font-size:16.5px}
+.trip-row span{font-size:13px;color:var(--soft)}
+</style>
+</head>
+<body data-device="phone">
+
+<svg aria-hidden="true" style="position:absolute;width:0;height:0" focusable="false">
+<defs>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-7 6 7 6"/></symbol>
+<symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9l-3 7-1-5-5-1 7-3z"/></symbol>
+<symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 9h16M8 3v4M16 3v4"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.5 7-12a7 7 0 10-14 0c0 5.5 7 12 7 12z"/><circle cx="12" cy="9" r="2.4"/></symbol>
+<symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4L4 6v14l5-2 6 2 5-2V4l-5 2-6-2z"/><path d="M9 4v14M15 6v14"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></symbol>
+<symbol id="i-check-sq" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3 5-6"/></symbol>
+<symbol id="i-ticket" viewBox="0 0 24 24"><path d="M4 8a2 2 0 012-2h12a2 2 0 012 2v2a2 2 0 000 4v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2a2 2 0 000-4V8z"/><path d="M10 6v12" stroke-dasharray="2 2"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c0-3.3 2.5-6 5.5-6s5.5 2.7 5.5 6"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14c2.4.3 4 2.4 4 6"/></symbol>
+<symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7z"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M4.2 6.2l2.1 2.1M17.7 15.7l2.1 2.1M2.5 12h3M18.5 12h3M4.2 17.8l2.1-2.1M17.7 8.3l2.1-2.1"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4 10-10"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3l9.5 17H2.5z"/><path d="M12 10v4"/><circle cx="12" cy="17.2" r="0.6" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r="0.6" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-blocker" viewBox="0 0 24 24"><path d="M4.5 4.5l15 15M8 3h8l5 5v8l-5 5H8l-5-5V8z"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.2A10.6 10.6 0 0112 5c6.2 0 10 7 10 7a15.6 15.6 0 01-3.2 4M6.5 6.9A15.8 15.8 0 002 12s3.8 7 10 7a9.7 9.7 0 004.4-1"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M9 15l6-6M9 7H6a4 4 0 000 8h1M15 17h3a4 4 0 000-8h-1"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1"/></symbol>
+<symbol id="i-cloud-ok" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 01-.5-9 5.5 5.5 0 0110.6-1.6A4 4 0 0117 15"/><path d="M9 16l2 2 4-5"/></symbol>
+<symbol id="i-cloud-up" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 01-.5-9 5.5 5.5 0 0110.6-1.6A4 4 0 0117 15"/><path d="M12 13v6M9.5 15.5L12 13l2.5 2.5"/></symbol>
+<symbol id="i-offline" viewBox="0 0 24 24"><path d="M3 3l18 18M8.5 16.5a5 5 0 016.8-6.6M5.5 13.2A8 8 0 0117 7.3M12 20h.01"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-5"/></symbol>
+<symbol id="i-plane" viewBox="0 0 24 24"><path d="M3 13l18-7-7 18-2-8-8-3z"/></symbol>
+<symbol id="i-bed" viewBox="0 0 24 24"><path d="M3 19v-9a2 2 0 012-2h4a2 2 0 012 2v3M3 19v-3h18v3M13 13h6a2 2 0 012 2v1M7 10V6"/></symbol>
+<symbol id="i-train" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="13" rx="3"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/><path d="M5 10h14M9 20l-2 2M15 20l2 2"/></symbol>
+<symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M3 3l18 18M2 9a16 16 0 0120-.3M5.5 12.5a11 11 0 013.6-2.2M8.5 16a6 6 0 017-.8M12 20h.01"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 119.5 4a7 7 0 1010.5 10.5z"/></symbol>
+<symbol id="i-device" viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="16" rx="2"/><path d="M17 8h4v9h-4"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+</defs>
+</svg>
+
+<div class="lab-bar">
+  <b>Wayfare</b>
+  <span class="lab-note">click-through prototype — fictional sample trip</span>
+  <div class="spacer"></div>
+  <div class="seg" role="group" aria-label="Device shell">
+    <button type="button" id="devPhone" aria-pressed="true"><svg class="ic" style="width:14px;height:14px"><use href="#i-device"/></svg> Phone</button>
+    <button type="button" id="devWeb" aria-pressed="false">Web</button>
+  </div>
+  <button type="button" id="themeToggle" class="iconbtn" style="background:rgba(255,255,255,.12);border-color:transparent;color:#fff" aria-label="Toggle theme"><svg class="ic" id="themeIcon"><use href="#i-moon"/></svg></button>
+</div>
+
+<div class="stage">
+  <!-- PHONE SHELL -->
+  <div class="phone">
+    <div class="notch" aria-hidden="true"></div>
+    <div class="app" id="appPhone"></div>
+    <div class="home-indicator" aria-hidden="true"></div>
+  </div>
+
+  <!-- WEB SHELL -->
+  <div class="web-shell">
+    <nav class="sidebar" aria-label="Primary">
+      <div class="brand"><svg class="ic" style="color:var(--red)"><use href="#i-compass"/></svg> Wayfare</div>
+      <div id="sidebarNav"></div>
+    </nav>
+    <main id="appWeb" class="app"></main>
+  </div>
+</div>
+
+<template id="tpl-app">
+  <div class="topbar" id="topbar"></div>
+  <div class="content" id="content"></div>
+  <nav class="tabbar" id="tabbar" aria-label="Primary"></nav>
+</template>
+
+<script>
+"use strict";
+
+/* ============================== sample data ============================== */
+const DESTS = {
+  tokyo:{name:"Tokyo", jp:"東京", accent:"var(--d-tokyo)"},
+  nara:{name:"Nara", jp:"奈良", accent:"var(--d-nara)"},
+  kyoto:{name:"Kyoto", jp:"京都", accent:"var(--d-kyoto)"},
+  osaka:{name:"Osaka", jp:"大阪", accent:"var(--d-osaka)"},
+};
+
+const PLACES = [
+  {id:"p1",  dest:"tokyo", cat:"stay",     name:"Tokyo Garden Hotel",            note:"Your base. Shinjuku, 6 min walk to the station."},
+  {id:"p2",  dest:"tokyo", cat:"sight",    name:"Senso-ji Temple",   jp:"浅草寺", note:"Asakusa's old temple and market street. Go before 9am to beat the crowds."},
+  {id:"p3",  dest:"tokyo", cat:"sight",    name:"Shibuya Crossing",              note:"The famous scramble crossing. Shibuya Sky above it has timed tickets."},
+  {id:"p6",  dest:"tokyo", cat:"sight",    name:"teamLab Planets",               note:"Immersive digital art, barefoot. Sells out — book 2–3 weeks ahead.", book:"Book ahead"},
+  {id:"p4",  dest:"tokyo", cat:"food",     name:"Tsukiji Outer Market",          note:"Breakfast sushi and street food stalls."},
+  {id:"p5",  dest:"tokyo", cat:"night",    name:"Omoide Yokocho",    jp:"思い出横丁", note:"Tiny yakitori alleys by Shinjuku station."},
+  {id:"p16", dest:"tokyo", cat:"transit",  name:"Narita Express",                note:"Airport to Shinjuku, about 80 min."},
+  {id:"p7",  dest:"kyoto", cat:"stay",     name:"Kyoto Riverside Inn",           note:"On the Kamo River, 10 min from the station."},
+  {id:"p8",  dest:"kyoto", cat:"sight",    name:"Fushimi Inari Shrine", jp:"伏見稲荷大社", note:"Thousands of torii gates up the hillside. Free, open day and night."},
+  {id:"p9",  dest:"kyoto", cat:"sight",    name:"Kinkaku-ji",        jp:"金閣寺", note:"The golden pavilion. Best light mid-morning."},
+  {id:"p10", dest:"kyoto", cat:"food",     name:"Nishiki Market",    jp:"錦市場", note:"Narrow covered food market. Closes early on Wednesdays."},
+  {id:"p17", dest:"kyoto", cat:"transit",  name:"Tokyo → Kyoto Shinkansen",      note:"Nozomi service, about 2h15. Reserved seats recommended."},
+  {id:"p11", dest:"nara",  cat:"daytrip",  name:"Nara Park & the deer",          note:"Free-roaming deer, a short walk from Nara station."},
+  {id:"p12", dest:"nara",  cat:"daytrip",  name:"Todai-ji Temple",               note:"Houses a 15m bronze Buddha. Allow an hour."},
+  {id:"p13", dest:"osaka", cat:"stay",     name:"Osaka Bay Hotel",               note:"Two nights to close the trip."},
+  {id:"p14", dest:"osaka", cat:"food",     name:"Dotonbori",         jp:"道頓堀", note:"Street food and neon canal-side. Try takoyaki."},
+  {id:"p15", dest:"osaka", cat:"night",    name:"Dotonbori riverside bars",      note:"Easy walk from the hotel."},
+];
+const PLACE_BY_ID = Object.fromEntries(PLACES.map(p=>[p.id,p]));
+const CATS = {stay:"Where you stay", sight:"Sights", food:"Food", night:"Nightlife", daytrip:"Day trip", transit:"Getting around"};
+
+// day items: string = note; {p:id,t:extra} = linked place; {s:'suggestion', rationale} = AI suggestion
+const DAYS = [
+  {id:"d1", date:"28 Mar", w:"Sun", dest:"tokyo", tag:"Travel day", h:"Fly in to Tokyo",
+    m:[{p:"p16"},"Settle in, short walk nearby"], a:["Rest — long flight"], e:[{p:"p5", t:"for an easy first dinner"}]},
+  {id:"d2", date:"29 Mar", w:"Mon", dest:"tokyo", h:"Asakusa & the old town",
+    m:[{p:"p2", t:"early, before the crowds"}], a:["Walk the Nakamise shopping street","Sumida River views"], e:[{p:"p4", t:"isn't open this late — move to dinner nearby"}]},
+  {id:"d3", date:"30 Mar", w:"Tue", dest:"tokyo", tag:"Booked", h:"Shibuya & teamLab",
+    m:["Sleep in"], a:[{p:"p3"}, {p:"p6", t:"timed entry 14:00"}], e:[{s:"Add Omoide Yokocho for dinner? It's 10 min from teamLab and matches your evening plans elsewhere.", p:"p5", rationale:"You have nothing scheduled after teamLab, and this is the kind of casual dinner spot you've picked on other evenings."}]},
+  {id:"d4", date:"31 Mar", w:"Wed", dest:"tokyo", tag:"Travel day", h:"Tokyo → Kyoto",
+    m:["Check out, store bags if early"], a:[{p:"p17"}], e:["Check in to Riverside Inn", "Easy evening"],
+    flag:{sev:"blocker", title:"Two Kyoto hotel bookings overlap", body:"Riverside Inn and a second \"Kyoto Central\" booking both cover 31 Mar–6 Apr. Check which one is right before you travel."}},
+  {id:"d5", date:"1 Apr", w:"Thu", dest:"kyoto", h:"Fushimi Inari & Kinkaku-ji",
+    m:[{p:"p8", t:"at opening, it's much quieter"}], a:[{p:"p9"}], e:["Kaiseki dinner — reservation needed"]},
+  {id:"d6", date:"2 Apr", w:"Fri", dest:"kyoto", h:"Nishiki Market & free afternoon",
+    m:["Sleep in"], a:[{p:"p10", t:"for lunch"}], e:["Open evening"],
+    flag:{sev:"warn", title:"Nishiki Market closes early on Wednesdays", body:"This visit is on a Friday so it's fine — flagged because the market's early-close day was easy to mix up with your Tokyo plan."}},
+  {id:"d7", date:"3 Apr", w:"Sat", dest:"nara", tag:"Day trip", h:"Nara day trip",
+    m:[{p:"p11"}], a:[{p:"p12"}], e:["Back to Kyoto for dinner"]},
+  {id:"d8", date:"8 Apr", w:"Thu", dest:"osaka", tag:"Travel day", h:"Kyoto → Osaka, fly home",
+    m:["Check out, train to Osaka"], a:[{p:"p14", t:"farewell lunch"}], e:["Leave for the airport by 17:00"]},
+];
+
+const CHECKLIST = [
+  {id:"esim", title:"Register an eSIM for Japan", when:"Before you fly", note:"So maps and translation work on arrival."},
+  {id:"jrpass", title:"Exchange JR Pass voucher", when:"On arrival, at the station", note:"Covers the Tokyo–Kyoto Shinkansen."},
+  {id:"teamlab", title:"teamLab Planets tickets, 30 Mar", when:"Book 2–3 weeks ahead", note:"Timed entry, sells out on weekends."},
+  {id:"kaiseki", title:"Kaiseki dinner reservation, 1 Apr", when:"Book now", note:"Most Kyoto kaiseki restaurants need a few days' notice."},
+  {id:"offline-maps", title:"Download offline maps for all four cities", when:"Before you fly", note:""},
+  {id:"insurance", title:"Travel insurance", when:"Before you fly", note:"", done:true},
+  {id:"narita", title:"Confirm Narita Express seat reservation", when:"Done", note:"Booked with the flight.", done:true},
+];
+
+const REVIEW = [
+  {id:"r1", kind:"suggest", day:"d3", title:"Add Omoide Yokocho to the evening of 30 Mar", body:"teamLab ends at 15:30 with nothing scheduled after. Omoide Yokocho is 10 minutes away and matches the casual dinners you've picked elsewhere.", rationale:"Based on your pattern of informal dinners after a sight-heavy afternoon."},
+  {id:"r2", kind:"blocker", day:"d4", title:"Two overlapping Kyoto hotel bookings", body:"\"Kyoto Riverside Inn\" and \"Kyoto Central\" both cover 31 Mar – 6 Apr. One of these is probably a leftover from an earlier search — check your confirmations."},
+  {id:"r3", kind:"warn", day:"d6", title:"Nishiki Market's early-close day", body:"The market closes by mid-afternoon on Wednesdays. Your visit on 2 Apr is a Friday, so this is just a heads up in case the date moves."},
+  {id:"r4", kind:"info", day:null, title:"Couldn't verify \"Riverside night market\" from your notes", body:"This doesn't match any listing I could find near Kyoto. If you have a Japanese name or a link, add it and I'll take another look."},
+];
+
+const MEMBERS = [
+  {id:"you", name:"You", role:"owner", init:"Y"},
+  {id:"alex", name:"Alex Chen", role:"editor", init:"AC"},
+  {id:"priya", name:"Priya Nair", role:"viewer", init:"PN"},
+];
+
+const BOOKINGS = [
+  {kind:"plane", title:"NH 879 Melbourne → Tokyo Narita", when:"28 Mar, 09:20 – 17:45", who:["you","alex"]},
+  {kind:"bed",   title:"Tokyo Garden Hotel", when:"28 – 31 Mar, 3 nights", who:["you","alex","priya"]},
+  {kind:"train", title:"Shinkansen Tokyo → Kyoto", when:"31 Mar, morning", who:["you","alex"]},
+  {kind:"train", title:"Shinkansen Tokyo → Kyoto (later service)", when:"31 Mar, afternoon", who:["priya"]},
+  {kind:"bed",   title:"Kyoto Riverside Inn", when:"31 Mar – 6 Apr, 6 nights", who:["you","alex","priya"]},
+  {kind:"bed",   title:"Osaka Bay Hotel", when:"6 – 8 Apr, 2 nights", who:["you","alex","priya"]},
+  {kind:"plane", title:"NH 920 Osaka Kansai → Melbourne", when:"8 Apr, 19:10 – departs next day", who:["you","alex","priya"]},
+];
+
+const TRIP = {title:"Japan — spring blossoms", sub:"28 Mar – 8 Apr 2027 · Tokyo, Kyoto, Nara, Osaka", start:"2027-03-28"};
+const OTHER_TRIPS = [
+  {title:"Japan — spring blossoms", sub:"28 Mar – 8 Apr 2027", accent:"var(--d-tokyo)", id:"japan"},
+  {title:"Weekend in Queenstown", sub:"12 – 15 Jun 2026 · trip ended", accent:"var(--d-kyoto)", id:"qt"},
+  {title:"Bali with the Nairs", sub:"Not yet scheduled", accent:"var(--d-nara)", id:"bali"},
+];
+
+/* ============================== icon helper ============================== */
+const ic = (name, size) => `<svg class="ic" ${size?`style="width:${size}px;height:${size}px"`:""} aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ============================== routing ============================== */
+const ROUTES = [
+  {path:"trips",    label:"Trips",     icon:"compass", tab:false},
+  {path:"overview", label:"Overview",  icon:"compass", tab:true},
+  {path:"days",     label:"Days",      icon:"calendar",tab:true},
+  {path:"places",   label:"Places",    icon:"pin",     tab:true},
+  {path:"map",      label:"Map",       icon:"map",     tab:true},
+  {path:"more",     label:"More",      icon:"more",    tab:true},
+  {path:"checklist",label:"Checklist", icon:"check-sq",group:"more"},
+  {path:"bookings", label:"Bookings",  icon:"ticket",  group:"more"},
+  {path:"people",   label:"People",    icon:"users",   group:"more"},
+  {path:"review",   label:"AI review", icon:"sparkle", group:"more", badge:true},
+  {path:"ai-settings",label:"AI & key",icon:"gear",    group:"more"},
+];
+const TABS = ROUTES.filter(r=>r.tab);
+const MORE_ITEMS = ROUTES.filter(r=>r.group==="more");
+
+function route(){ return (location.hash.replace(/^#\/?/,"") || "overview"); }
+function go(path){ location.hash = "#/"+path; }
+function openCount(){ return REVIEW.filter(r=>!state.resolved.has(r.id)).length; }
+
+/* ============================== state ============================== */
+const state = {
+  checklist: new Map(CHECKLIST.map(c=>[c.id, !!c.done])),
+  resolved: new Set(),
+  dismissed: new Set(),
+  openDay: null,
+  mapOpen: null,
+  showKey: false,
+  keyStatus: "idle", // idle | checking | ok
+};
+try{
+  const saved = JSON.parse(localStorage.getItem("wayfare-proto-checklist")||"{}");
+  Object.entries(saved).forEach(([k,v])=>state.checklist.set(k,v));
+}catch(e){}
+
+/* ============================== render ============================== */
+function render(){
+  const path = route();
+  document.querySelectorAll(".app").forEach(app=>{
+    app.innerHTML = buildAppInner(path, app.id === "appWeb" ? "web" : "phone");
+  });
+  renderSidebar(path);
+  wire();
+  const h = document.querySelector(".content h1, .content h2.pagehead");
+  if(h){ h.setAttribute("tabindex","-1"); h.focus({preventScroll:true}); }
+}
+
+function topbarHTML(path){
+  const isTrip = path !== "trips";
+  const r = ROUTES.find(r=>r.path===path);
+  const title = r ? r.label : "Wayfare";
+  if(!isTrip){
+    return `
+      <h1>Your trips</h1>
+      <div class="spacer"></div>
+      <button class="iconbtn" aria-label="New trip">${ic("plus")}</button>`;
+  }
+  const back = (path==="overview") ? `<button class="iconbtn" id="backTrips" aria-label="Back to trips">${ic("back")}</button>` :
+               `<button class="iconbtn" id="backOverview" aria-label="Back to overview">${ic("back")}</button>`;
+  return `
+    ${back}
+    <div>
+      <h1>${esc(path==="overview"?TRIP.title:title)}</h1>
+      <div class="sub">${path==="overview"?esc(TRIP.sub):esc(TRIP.title)}</div>
+    </div>
+    <div class="spacer"></div>
+    <span class="sync-pill ok">${ic("cloud-ok")} Synced</span>
+    <div class="avatars" aria-hidden="true">
+      ${MEMBERS.map(m=>`<span class="avatar">${esc(m.init)}</span>`).join("")}
+    </div>
+  `;
+}
+
+function tabbarHTML(path){
+  return TABS.map(t=>{
+    const current = path===t.path || (t.path==="more" && MORE_ITEMS.some(m=>m.path===path));
+    const badge = t.path==="more" && openCount()>0 ? `<span class="badge" style="position:absolute;top:2px;right:10px">${openCount()}</span>` : "";
+    return `<button class="tab" data-go="${t.path}" aria-current="${current}" style="position:relative">
+      ${badge}${ic(t.icon,22)}<span>${esc(t.label)}</span>
+    </button>`;
+  }).join("");
+}
+
+function renderSidebar(path){
+  const el = document.getElementById("sidebarNav");
+  if(!el) return;
+  if(path === "trips"){
+    el.innerHTML = `<button class="navlink" aria-current="true">${ic("compass")} Trips</button>`;
+    return;
+  }
+  const top = TABS.filter(t=>t.path!=="more").map(t=>
+    `<button class="navlink" data-go="${t.path}" aria-current="${path===t.path}">${ic(t.icon)} ${esc(t.label)}</button>`
+  ).join("");
+  const more = MORE_ITEMS.map(t=>
+    `<button class="navlink" data-go="${t.path}" aria-current="${path===t.path}">${ic(t.icon)} ${esc(t.label)}${t.badge&&openCount()>0?`<span class="badge">${openCount()}</span>`:""}</button>`
+  ).join("");
+  el.innerHTML = `
+    <button class="navlink" data-go="trips">${ic("back")} All trips</button>
+    <div class="navgroup-label">This trip</div>
+    ${top}
+    <div class="navgroup-label">Plan</div>
+    ${more}
+  `;
+}
+
+function buildAppInner(path, shell){
+  const screen = screenHTML(path);
+  if(path === "trips"){
+    return `<div class="topbar">${topbarHTML(path)}</div><div class="content">${screen}</div>` + (shell==="phone" ? `<nav class="tabbar"></nav>` : "");
+  }
+  return `
+    <div class="topbar">${topbarHTML(path)}</div>
+    <div class="content">${screen}</div>
+    ${shell==="phone" ? `<nav class="tabbar" aria-label="Primary">${tabbarHTML(path)}</nav>` : ""}
+  `;
+}
+
+/* ---- screens ---- */
+function screenHTML(path){
+  switch(path){
+    case "trips": return screenTrips();
+    case "overview": return screenOverview();
+    case "days": return screenDays();
+    case "places": return screenPlaces();
+    case "map": return screenMap();
+    case "more": return screenMore();
+    case "checklist": return screenChecklist();
+    case "bookings": return screenBookings();
+    case "people": return screenPeople();
+    case "review": return screenReview();
+    case "ai-settings": return screenAiSettings();
+    default:
+      if(path.startsWith("day/")) return screenDayDetail(path.split("/")[1]);
+      return `<div class="empty">${ic("compass")}<p>Not found.</p></div>`;
+  }
+}
+
+function screenTrips(){
+  return `
+    <div class="trips-list">
+      ${OTHER_TRIPS.map(t=>`
+        <button class="trip-row" data-go="${t.id==='japan'?'overview':'overview'}">
+          <span class="swatch" style="background:${t.accent}"></span>
+          <div style="flex:1">
+            <h3>${esc(t.title)}</h3>
+            <span>${esc(t.sub)}</span>
+          </div>
+          ${ic("back")}
+        </button>
+      `).join("")}
+    </div>
+  `;
+}
+
+function timelineHTML(){
+  return DAYS.map(d=>{
+    const dest = DESTS[d.dest];
+    return `<button data-go="day/${d.id}" style="--c:${dest.accent}">
+      <span class="d">${esc(d.date.split(" ")[0])}</span><span class="w">${esc(d.w)}</span>
+    </button>`;
+  }).join("");
+}
+
+function screenOverview(){
+  const flags = DAYS.filter(d=>d.flag && !state.dismissed.has(d.id));
+  return `
+    <div class="hero">
+      <div class="row">
+        <div>
+          <h2>${esc(TRIP.title)}</h2>
+          <p>${esc(TRIP.sub)}. Four cities, three travellers, one plan everyone can see.</p>
+        </div>
+        <div class="count"><b id="countdownNum">–</b><span>days to go</span></div>
+      </div>
+      <div class="strip">${timelineHTML()}</div>
+      <div class="legend">
+        ${Object.entries(DESTS).map(([k,d])=>`<span style="--c:${d.accent}"><i></i>${esc(d.name)}</span>`).join("")}
+      </div>
+    </div>
+
+    ${flags.length ? `<div class="section-title">Needs your attention</div>` : ""}
+    ${flags.map(d=>`
+      <div class="flagbar ${d.flag.sev}" style="border-radius:var(--radius-md);margin-bottom:8px">
+        ${ic(d.flag.sev==="blocker"?"blocker":d.flag.sev==="warn"?"warn":"info")}
+        <div style="flex:1">
+          <b>${esc(d.flag.title)}</b>${esc(d.flag.body)}
+        </div>
+      </div>
+    `).join("")}
+
+    <div class="section-title">Up next</div>
+    <div class="day-card" style="--c:${DESTS[DAYS[0].dest].accent}">
+      <div style="padding:14px"><h3 style="margin-bottom:4px">${esc(DAYS[0].h)}</h3><p style="margin:0;color:var(--soft);font-size:13.5px">${esc(DAYS[0].date)} · ${esc(DESTS[DAYS[0].dest].name)}</p></div>
+    </div>
+  `;
+}
+
+function dayItemLi(it){
+  if(typeof it === "string") return `<li>${esc(it)}</li>`;
+  if(it.s) return `<li class="item-suggest"><span class="lbl">${ic("sparkle",13)} Suggested</span>${esc(it.s)}</li>`;
+  const p = PLACE_BY_ID[it.p];
+  return `<li class="item-plan"><b>${esc(p.name)}</b>${p.book?`<span class="badge" style="background:var(--book);color:var(--book-ink);margin-left:6px">${esc(p.book)}</span>`:""}${it.t?` — ${esc(it.t)}`:""}</li>`;
+}
+
+function dayCardHTML(d, compact){
+  const dest = DESTS[d.dest];
+  return `
+    <div class="day-card" style="--c:${dest.accent}">
+      <button class="day-card-head" data-go="day/${d.id}" style="all:unset;display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--panel);cursor:pointer;width:100%;box-sizing:border-box;border-radius:12px 12px 0 0">
+        <span class="date">${esc(d.date)}</span>
+        <h3>${esc(d.h)}</h3>
+        ${d.tag?`<span class="tag">${esc(d.tag)}</span>`:""}
+        <span class="dest">${esc(dest.name)}</span>
+      </button>
+      ${compact ? "" : `
+      <div class="slots">
+        <div class="slot"><h4>Morning</h4><ul>${(d.m||["–"]).map(dayItemLi).join("")}</ul></div>
+        <div class="slot"><h4>Afternoon</h4><ul>${(d.a||["–"]).map(dayItemLi).join("")}</ul></div>
+        <div class="slot"><h4>Evening</h4><ul>${(d.e||["–"]).map(dayItemLi).join("")}</ul></div>
+      </div>
+      ${d.flag && !state.dismissed.has(d.id) ? `
+        <div class="flagbar ${d.flag.sev}">
+          ${ic(d.flag.sev==="blocker"?"blocker":d.flag.sev==="warn"?"warn":"info")}
+          <div><b>${esc(d.flag.title)}</b>${esc(d.flag.body)}</div>
+        </div>` : ""}
+      `}
+    </div>
+  `;
+}
+
+function screenDays(){
+  return `
+    <p style="color:var(--soft);font-size:13.5px;margin:0 0 14px">Showing ${DAYS.length} of 12 days. Tap a day to edit it.</p>
+    ${DAYS.map(d=>dayCardHTML(d, false)).join("")}
+    <p style="color:var(--soft);font-size:13px;text-align:center;margin-top:4px">4 more days in the full itinerary</p>
+  `;
+}
+
+function screenDayDetail(id){
+  const d = DAYS.find(x=>x.id===id) || DAYS[0];
+  const dest = DESTS[d.dest];
+  return `
+    <div class="card" style="border-left:7px solid ${dest.accent};margin-bottom:16px">
+      <span class="tag" style="background:${dest.accent}">${esc(dest.name)}</span>
+      <h2 class="pagehead" style="margin-top:8px">${esc(d.h)}</h2>
+      <p style="color:var(--soft);margin:4px 0 0">${esc(d.date)} · ${esc(d.w)}</p>
+    </div>
+    ${["m","a","e"].map((key,i)=>{
+      const label = ["Morning","Afternoon","Evening"][i];
+      const items = d[key]||[];
+      return `
+        <div class="section-title">${label}</div>
+        <div class="card">
+          <ul style="margin:0;padding:0;list-style:none;display:grid;gap:9px">
+            ${items.length ? items.map(dayItemLi).join("") : `<li style="color:var(--soft)">Nothing planned yet</li>`}
+          </ul>
+          <button class="btn ghost sm" style="margin-top:10px">${ic("plus",15)} Add to ${label.toLowerCase()}</button>
+        </div>
+      `;
+    }).join("")}
+    ${d.flag ? `
+      <div class="section-title">Flagged by Claude</div>
+      <div class="review-item ${d.flag.sev}">
+        <span class="lbl ${d.flag.sev}">${ic(d.flag.sev==="blocker"?"blocker":"warn",13)} ${d.flag.sev==="blocker"?"Blocks planning":"Worth checking"}</span>
+        <h4>${esc(d.flag.title)}</h4>
+        <p>${esc(d.flag.body)}</p>
+        <div class="btnrow"><button class="btn sm">Resolve</button><button class="btn ghost sm">Dismiss</button></div>
+      </div>
+    ` : ""}
+  `;
+}
+
+function screenPlaces(){
+  const dests = Object.entries(DESTS);
+  return `
+    <div class="search"><span>${ic("search")}</span><input type="search" placeholder="Search places" aria-label="Search places"></div>
+    <div class="chip-row" role="group" aria-label="Filter by destination">
+      <button class="chip" aria-pressed="true">All</button>
+      ${dests.map(([k,d])=>`<button class="chip" aria-pressed="false">${esc(d.name)}</button>`).join("")}
+    </div>
+    ${dests.map(([destKey,dest])=>{
+      const byCat = {};
+      PLACES.filter(p=>p.dest===destKey).forEach(p=>{ (byCat[p.cat]=byCat[p.cat]||[]).push(p); });
+      return `
+        <h3 style="color:${dest.accent};display:flex;align-items:baseline;gap:8px;margin:20px 0 10px">${esc(dest.name)} <span class="jp" style="font-size:14px;color:var(--soft)">${esc(dest.jp)}</span></h3>
+        ${Object.entries(byCat).map(([cat,items])=>`
+          <div class="section-title" style="margin-top:14px">${CATS[cat]||cat}</div>
+          <div class="place-grid">
+            ${items.map(p=>`
+              <div class="place-card">
+                <div class="top"><b>${esc(p.name)}</b>${p.jp?`<span class="jp">${esc(p.jp)}</span>`:""}</div>
+                <p>${esc(p.note)}</p>
+                ${p.book?`<span class="badge" style="background:var(--book);color:var(--book-ink);align-self:flex-start;margin-top:4px">${ic("ticket",11)} ${esc(p.book)}</span>`:""}
+                <div class="links"><a href="#">Maps</a><a href="#">Search</a></div>
+              </div>
+            `).join("")}
+          </div>
+        `).join("")}
+      `;
+    }).join("")}
+  `;
+}
+
+function screenMap(){
+  // deterministic pseudo-positions per place for the schematic grid
+  function pos(id){
+    let h=0; for(const c of id) h = (h*31 + c.charCodeAt(0)) % 997;
+    return {x: 10 + (h%80), y: 10 + ((h*7)%80)};
+  }
+  return `
+    <div class="map-wrap" id="mapWrap">
+      <div class="map-banner">${ic("offline",15)} Schematic view — no connection. Pins show relative position, not streets.</div>
+      ${PLACES.map(p=>{
+        const d = DESTS[p.dest]; const xy = pos(p.id);
+        return `<button class="map-pin ${p.cat==='stay'?'stay':''}" data-place="${p.id}" style="left:${xy.x}%;top:${xy.y}%;background:${d.accent}" aria-label="${esc(p.name)}"></button>`;
+      }).join("")}
+      <div class="map-sheet" id="mapSheet"></div>
+    </div>
+    <div class="map-legend">
+      ${Object.entries(DESTS).map(([k,d])=>`<span style="--c:${d.accent}"><i></i>${esc(d.name)}</span>`).join("")}
+    </div>
+    <p style="color:var(--soft);font-size:13px;margin-top:10px">Online, this becomes a real map. Offline, pins still sit at the right relative position so you can orient yourself.</p>
+  `;
+}
+
+function screenMore(){
+  return `
+    <div class="trips-list">
+      ${MORE_ITEMS.map(m=>`
+        <button class="trip-row" data-go="${m.path}">
+          <span style="color:var(--red)">${ic(m.icon,26)}</span>
+          <div style="flex:1"><h3 style="font-size:16px">${esc(m.label)}</h3></div>
+          ${m.badge && openCount()>0 ? `<span class="badge">${openCount()}</span>` : ""}
+          ${ic("back",18)}
+        </button>
+      `).join("")}
+    </div>
+  `;
+}
+
+function screenChecklist(){
+  const done = [...state.checklist.values()].filter(Boolean).length;
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <p style="color:var(--soft);font-size:13.5px;margin:0;max-width:30ch">Everything that needs booking before you go.</p>
+      <span class="progress-pill">${done}/${CHECKLIST.length}<small>done</small></span>
+    </div>
+    <ul class="checklist">
+      ${CHECKLIST.map(c=>{
+        const on = state.checklist.get(c.id);
+        return `
+        <li class="${on?'done':''}">
+          <input type="checkbox" id="chk-${c.id}" data-check="${c.id}" ${on?"checked":""}>
+          <label for="chk-${c.id}">
+            <b>${esc(c.title)}</b>
+            <span class="when ${on?'ok':''}">${esc(on?"Done":c.when)}</span>
+            ${c.note?`<p>${esc(c.note)}</p>`:""}
+          </label>
+        </li>`;
+      }).join("")}
+    </ul>
+  `;
+}
+
+function kindIcon(k){ return k==="plane"?"plane":k==="bed"?"bed":"train"; }
+function screenBookings(){
+  return MEMBERS.map(m=>{
+    const rows = BOOKINGS.filter(b=>b.who.includes(m.id));
+    if(!rows.length) return "";
+    return `
+      <div class="booking-group">
+        <h3><span class="avatar">${esc(m.init)}</span> ${esc(m.name)}</h3>
+        <table class="book">
+          <thead><tr><th>What</th><th>When</th></tr></thead>
+          <tbody>
+            ${rows.map(b=>`<tr><td>${ic(kindIcon(b.kind),15)} <b>${esc(b.title)}</b></td><td>${esc(b.when)}</td></tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }).join("");
+}
+
+function screenPeople(){
+  return `
+    <div class="section-title">Trip members</div>
+    ${MEMBERS.map(m=>`
+      <div class="member-row">
+        <span class="avatar">${esc(m.init)}</span>
+        <div class="meta"><b>${esc(m.name)}</b><span>${m.role==="owner"?"Can edit and manage members":m.role==="editor"?"Can edit the plan":"Can view the plan"}</span></div>
+        <span class="role-pill">${esc(m.role[0].toUpperCase()+m.role.slice(1))}</span>
+      </div>
+    `).join("")}
+
+    <div class="section-title">Invite a friend</div>
+    <p style="color:var(--soft);font-size:13.5px;margin:0 0 4px">Share a link. Anyone who opens it joins as an editor unless you change the role below.</p>
+    <div class="invite-box">
+      <code>wayfare.app/join/7K2-QPX</code>
+      <button class="btn ghost sm" id="copyInvite">${ic("copy",15)} Copy</button>
+    </div>
+    <div class="chip-row" role="group" aria-label="Invite role">
+      <button class="chip" aria-pressed="true">Editor</button>
+      <button class="chip" aria-pressed="false">Viewer</button>
+    </div>
+    <button class="btn"><span>${ic("link",15)}</span> Generate new invite link</button>
+  `;
+}
+
+function reviewItemHTML(r){
+  const resolved = state.resolved.has(r.id);
+  const labels = {suggest:"AI suggestion", blocker:"Blocks planning", warn:"Worth checking", info:"Couldn't verify"};
+  const icons = {suggest:"sparkle", blocker:"blocker", warn:"warn", info:"info"};
+  return `
+    <div class="review-item ${r.kind} ${resolved?'resolved':''}">
+      <span class="lbl ${r.kind}">${ic(icons[r.kind],13)} ${labels[r.kind]}</span>
+      <h4>${esc(r.title)}</h4>
+      <p>${esc(r.body)}</p>
+      ${r.rationale?`<p class="rationale">${esc(r.rationale)}</p>`:""}
+      ${!resolved ? `
+        <div class="btnrow">
+          ${r.kind==="suggest" ? `<button class="btn teal sm" data-resolve="${r.id}">${ic("check",14)} Accept</button><button class="btn ghost sm" data-resolve="${r.id}">Dismiss</button>`
+          : `<button class="btn sm" data-resolve="${r.id}">Mark resolved</button><button class="btn ghost sm" data-resolve="${r.id}">Dismiss</button>`}
+        </div>
+      ` : `<p style="font-size:12.5px;color:var(--soft);margin-top:6px">${ic("check",13)} Handled</p>`}
+    </div>
+  `;
+}
+
+function screenReview(){
+  const open = REVIEW.filter(r=>!state.resolved.has(r.id));
+  const handled = REVIEW.filter(r=>state.resolved.has(r.id));
+  return `
+    <p style="color:var(--soft);font-size:13.5px;margin:0 0 14px">Nothing here changes your trip until you accept it.</p>
+    ${open.length ? open.map(reviewItemHTML).join("") : `<div class="empty">${ic("sparkle")}<p>All caught up. Run an audit from AI &amp; key to check again.</p></div>`}
+    ${handled.length ? `<div class="section-title">Handled</div>${handled.map(reviewItemHTML).join("")}` : ""}
+  `;
+}
+
+function screenAiSettings(){
+  const status = state.keyStatus;
+  return `
+    <div class="callout info">${ic("info",17)}<div><b>Bring your own key</b>Wayfare has no built-in AI. Paste an Anthropic API key and every request goes straight from this device to Anthropic — never through our servers.</div></div>
+
+    <div class="field">
+      <label for="apiKey">Anthropic API key</label>
+      <div class="inputwrap">
+        <input id="apiKey" type="${state.showKey?'text':'password'}" placeholder="sk-ant-••••••••••••" autocomplete="off" spellcheck="false">
+        <button class="iconbtn" id="toggleKeyVis" aria-label="${state.showKey?'Hide key':'Show key'}" style="border:0">${ic(state.showKey?'eye-off':'eye',18)}</button>
+      </div>
+      <p class="help">Create one at <a href="#">console.anthropic.com</a>. A Claude Pro or Max subscription will not work here — this needs an API key.</p>
+    </div>
+
+    <button class="btn" id="verifyKey" ${status==='checking'?'disabled':''}>${status==='checking'?'Checking…':'Verify key'}</button>
+
+    ${status==='ok' ? `
+      <div class="callout" style="background:var(--suggest-bg);color:var(--suggest);margin-top:16px">${ic("shield",17)}<div><b style="color:var(--ink)">Key verified and stored</b>Saved in this device's secure storage. Not synced, not sent to Wayfare.</div></div>
+      <div class="section-title">Models this key can reach</div>
+      <ul class="model-list">
+        <li><b>claude-opus-5</b><span style="color:var(--soft)">default</span></li>
+        <li><b>claude-sonnet-5</b><span style="color:var(--soft)">available</span></li>
+        <li><b>claude-haiku-4-5</b><span style="color:var(--soft)">available</span></li>
+      </ul>
+    ` : ""}
+
+    <div class="section-title">This month</div>
+    <div class="usage-row"><span>Trip audit</span><span>3 runs · ~$0.08</span></div>
+    <div class="usage-row"><span>Draft a day</span><span>1 run · ~$0.03</span></div>
+    <div class="usage-row"><span>Total estimate</span><b>~$0.11</b></div>
+
+    <div class="section-title">Remember this key</div>
+    <div class="callout warn">${ic("warn",17)}<div><b>Weaker on web</b>Native keeps this in Keychain/Keystore. On web there's no equivalent, so by default the key only lives for this session. Opt in below to store it in this browser instead.</div></div>
+    <label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" style="width:20px;height:20px"> Remember this key on this browser</label>
+
+    <div class="section-title">Danger zone</div>
+    <button class="btn ghost sm" style="color:var(--blocker);border-color:var(--blocker)">Remove key from this device</button>
+  `;
+}
+
+/* ============================== wiring ============================== */
+function wire(){
+  document.querySelectorAll("[data-go]").forEach(el=>{
+    el.addEventListener("click", ()=> go(el.dataset.go));
+  });
+  const backTrips = document.getElementById("backTrips");
+  if(backTrips) backTrips.addEventListener("click", ()=>go("trips"));
+  const backOverview = document.getElementById("backOverview");
+  if(backOverview) backOverview.addEventListener("click", ()=>go("overview"));
+
+  document.querySelectorAll("[data-check]").forEach(el=>{
+    el.addEventListener("change", ()=>{
+      state.checklist.set(el.dataset.check, el.checked);
+      try{ localStorage.setItem("wayfare-proto-checklist", JSON.stringify(Object.fromEntries(state.checklist))); }catch(e){}
+      render();
+    });
+  });
+
+  document.querySelectorAll("[data-resolve]").forEach(el=>{
+    el.addEventListener("click", ()=>{ state.resolved.add(el.dataset.resolve); render(); });
+  });
+
+  document.querySelectorAll(".chip").forEach(el=>{
+    el.addEventListener("click", ()=>{
+      const group = el.parentElement;
+      group.querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed","false"));
+      el.setAttribute("aria-pressed","true");
+    });
+  });
+
+  const copyInvite = document.getElementById("copyInvite");
+  if(copyInvite) copyInvite.addEventListener("click", ()=>{
+    navigator.clipboard?.writeText("https://wayfare.app/join/7K2-QPX").catch(()=>{});
+    copyInvite.innerHTML = `${ic("check",15)} Copied`;
+    setTimeout(render, 1400);
+  });
+
+  const toggleKeyVis = document.getElementById("toggleKeyVis");
+  if(toggleKeyVis) toggleKeyVis.addEventListener("click", ()=>{ state.showKey = !state.showKey; render(); document.getElementById("apiKey")?.focus(); });
+
+  const verifyKey = document.getElementById("verifyKey");
+  if(verifyKey) verifyKey.addEventListener("click", ()=>{
+    const val = document.getElementById("apiKey").value;
+    if(!val){ document.getElementById("apiKey").focus(); return; }
+    state.keyStatus = "checking"; render();
+    setTimeout(()=>{ state.keyStatus = "ok"; render(); }, 900);
+  });
+
+  document.querySelectorAll(".map-pin").forEach(el=>{
+    el.addEventListener("click", ()=>{
+      const p = PLACE_BY_ID[el.dataset.place];
+      const sheet = document.getElementById("mapSheet");
+      if(!sheet) return;
+      const dest = DESTS[p.dest];
+      sheet.style.setProperty("--c", dest.accent);
+      sheet.innerHTML = `<button class="x" aria-label="Close">${ic("x")}</button><b>${esc(p.name)}</b>${p.jp?` <span class="jp" style="color:var(--soft);font-size:13px">${esc(p.jp)}</span>`:""}<p style="margin:6px 0 0;font-size:13px;color:var(--soft)">${esc(p.note)}</p>`;
+      sheet.classList.add("open");
+      sheet.querySelector(".x").addEventListener("click", ()=>sheet.classList.remove("open"));
+    });
+  });
+
+  countdown();
+}
+
+function countdown(){
+  const el = document.getElementById("countdownNum");
+  if(!el) return;
+  const ms = new Date(TRIP.start+"T00:00:00") - new Date();
+  el.textContent = Math.max(0, Math.ceil(ms/86400000));
+}
+
+/* ============================== chrome: device + theme ============================== */
+function setDevice(mode){
+  document.body.dataset.device = mode;
+  document.getElementById("devPhone").setAttribute("aria-pressed", String(mode==="phone"));
+  document.getElementById("devWeb").setAttribute("aria-pressed", String(mode==="web"));
+  try{ localStorage.setItem("wayfare-proto-device", mode); }catch(e){}
+}
+document.getElementById("devPhone").addEventListener("click", ()=>setDevice("phone"));
+document.getElementById("devWeb").addEventListener("click", ()=>setDevice("web"));
+
+function setTheme(t){
+  if(t) document.documentElement.setAttribute("data-theme", t);
+  else document.documentElement.removeAttribute("data-theme");
+  const icon = document.getElementById("themeIcon");
+  const dark = t === "dark" || (!t && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  icon.setAttribute("href", dark ? "#i-sun" : "#i-moon");
+  try{ localStorage.setItem("wayfare-proto-theme", t||""); }catch(e){}
+}
+document.getElementById("themeToggle").addEventListener("click", ()=>{
+  const cur = document.documentElement.getAttribute("data-theme");
+  setTheme(cur === "dark" ? "light" : cur === "light" ? "" : "dark");
+});
+
+(function init(){
+  try{
+    const d = localStorage.getItem("wayfare-proto-device");
+    if(d) setDevice(d); else setDevice("phone");
+  }catch(e){ setDevice("phone"); }
+  try{
+    const t = localStorage.getItem("wayfare-proto-theme");
+    setTheme(t||"");
+  }catch(e){ setTheme(""); }
+})();
+
+window.addEventListener("hashchange", render);
+render();
+</script>
+</body>
+</html>
