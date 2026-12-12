@@ -5,8 +5,9 @@ A standalone project — no connection to Detour or appdetour.com. A trip planne
 ## Status
 
 - **Click-through prototype**: done. `prototype/index.html` — open it in a browser (any static server; `file://` won't work because the extension sandbox blocks it, e.g. `npx serve prototype`). Phone and web shells, light and dark, every screen in the IA below wired up with sample data.
-- **Phase 0 (scaffold)**: done. Expo + Expo Router + TypeScript strict, ESLint (`eslint-config-expo`) and Prettier matching your Detour conventions, the design tokens and theme provider in `src/design/`, all three fonts loading, and a tokens gallery at the app's root route. `npx tsc --noEmit` and `npx eslint .` are both clean. Run it with `npm run web` / `npm run ios` / `npm run android`.
-- **Phase 1 onward**: not started.
+- **Phase 0 (scaffold)**: done. Expo + Expo Router + TypeScript strict, ESLint (`eslint-config-expo`) and Prettier matching your Detour conventions, the design tokens and theme provider in `src/design/`, all three fonts loading, and a tokens gallery at `dev-tokens`. `npx tsc --noEmit` and `npx eslint .` are both clean.
+- **Phase 1 (Supabase + auth)**: done. Migrations, RLS policies, and 19 pgTAP tests, all verified against a real local Supabase stack — not just written and assumed (`docs/supabase-plan.md` has the four real bugs that surfaced along the way). Email OTP sign-in, `Stack.Protected` route gating, a minimal trips list + create-trip screen. Ends exactly where the plan said it would: a signed-in user creating an empty trip from the web app. **Still points at the local dev stack** (`.env`) — pointing it at your real hosted project just means swapping two values; see `.env.example`.
+- **Phase 2 onward**: not started.
 
 ## Decisions already made
 
