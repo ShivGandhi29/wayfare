@@ -80,8 +80,32 @@ Email OTP, per the existing plan — no password to store, no password-reset flo
 
 The `is_member(trip)` / `can_edit(trip)` security-definer helper pattern from `docs/schema.sql` doesn't change based on anything in this doc — data minimization is about what columns exist, RLS is about who can read the columns that do. Both matter; neither substitutes for the other. pgTAP coverage for these policies is still a phase-1 requirement, not optional.
 
+## Free tier headroom
+
+Checked against Supabase's current published limits, not assumed from memory:
+
+| Limit | Wayfare's shape | Realistic ceiling |
+| --- | --- | --- |
+| 500 MB database | A fully-built trip is ~60–100 KB of rows; call it 300 KB with index overhead to be pessimistic | ~1.6M trips — not a real constraint at any scale this app will reach |
+| 1 GB file storage | Profile photos are the only bytes stored anywhere in the schema | See below — the one limit worth engineering for |
+| 5 GB egress/month | PowerSync syncs row deltas, not full re-downloads; photos are the main bandwidth cost | Only a concern at real user-growth scale with unresized photos |
+| 50,000 MAU | Irrelevant for a friends-and-family trip planner | Not applicable |
+| Realtime: 200 concurrent connections | Live presence / co-editing | Would need 200 people editing trips at the same instant |
+| 2 active projects, pauses after 1 week idle | Not a capacity limit — an operational gotcha during development | Unpause takes 10 seconds in the dashboard; just don't be surprised by it |
+
+**Storage is the only number that actually moves.** An unresized phone photo (3–8 MB) only fits ~150–300 per gigabyte. A photo resized client-side before upload (30–120 KB) fits 8,000–30,000 in the same space. The fix is a client-side rule, not a Supabase setting:
+
+- Resize to roughly 512×512 before the photo ever leaves the device — `expo-image-manipulator`, already a dependency, no new tooling
+- Set the `avatars` bucket's own file-size limit to something like 500 KB server-side, as a backstop against a bad upload rather than the actual sizing strategy
+- Never store bytes in a column — `profiles.avatar_path` is a Storage object path, same rule as `bookings.attachment_path`
+
+To create the bucket itself: Dashboard → Storage → New bucket → name it `avatars`, leave it **not** public (reads go through a signed URL or an RLS-gated path, not an open bucket), and set the file size limit field right there in the creation dialog — simplest and avoids guessing at column names for a raw SQL insert. Equivalently, from the client: `supabase.storage.createBucket('avatars', { public: false, fileSizeLimit: '500KB', allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'] })`.
+
 ## Open questions
 
 - Is 30 days the right hard-delete window, or should it be shorter for a travel app where trips are short-lived and most sync gaps resolve within days, not weeks?
-- `profiles.home_city` and `profiles.avatar_path` are small, legitimate account fields, not reporting bloat — but they're also not used by anything in the current IA. Keep them seeded for the People screen's "which city are they flying from" context, or cut until something actually reads them?
 - Once a hosted/metered AI tier exists (see `PLAN.md`'s BYOK risk note), billing *requires* some server-side usage record. That's a deliberate, future reversal of the local-only decision above for that tier specifically — flagging now so it isn't a surprise later.
+
+### Resolved
+
+- ~~`profiles.home_city` and `profiles.avatar_path` — keep or cut?~~ **Keep `avatar_path`**, with the size discipline above; it's the one piece of this doc the user explicitly asked for ("friends' profiles and profile photos, limited in size"). `home_city` stays too, seeded for the People screen's "which city are they flying from" context — small enough not to be worth a separate decision.
