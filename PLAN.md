@@ -77,7 +77,7 @@ wayfare/
     functions/                invite redemption, anything needing a service role
   docs/
     schema.sql  supabase-plan.md  design-tokens.md  ai-layer.md
-    feature-trip-kickoff-suggestions.md
+    feature-trip-kickoff-suggestions.md  dev-setup.md  phase-2-verification.md
 ```
 
 ## Data model
