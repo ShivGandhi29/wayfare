@@ -71,6 +71,7 @@ wayfare/
     sync-rules.yaml           PowerSync bucket definitions
   docs/
     schema.sql  supabase-plan.md  design-tokens.md  ai-layer.md
+    feature-trip-kickoff-suggestions.md
 ```
 
 ## Data model
