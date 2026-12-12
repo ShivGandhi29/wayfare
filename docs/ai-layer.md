@@ -1,19 +1,54 @@
-# The Claude layer
+# The AI layer
 
 ## What the user signs up for
 
-The app works completely without Claude. Phase 3 of the build plan ships a planner you can use by hand for a whole trip. Claude is an extra that suggests and checks.
+The app works completely without AI. Phase 3 of the build plan ships a planner you can use by hand for a whole trip. AI is an extra that suggests and checks.
 
-To turn it on, the user pastes an Anthropic API key from `console.anthropic.com`. They pay Anthropic directly for what they use. The key never reaches your servers and never reaches Supabase.
+To turn it on, the user first picks a provider — Claude, OpenAI, or Gemini — then pastes an API key from that provider. They pay that provider directly for what they use. The key never reaches your servers and never reaches Supabase.
 
-Two things to be straight about in the onboarding copy, because getting them wrong is a support problem and a store-review problem:
+Lead with Gemini in the picker as the easy, no-card option: a Google account is all it takes to get a working key, with no billing step in the way. Claude and OpenAI are both there for anyone who already has, or doesn't mind setting up, billing with that provider — offer them as equal, not lesser, choices, just with one extra step before the key works.
 
-- A Claude Pro or Max subscription is not an API key and will not work here. There is no consumer sign-in a third-party app can use.
-- Requests go from the device to Anthropic. Your trip content is in those requests. Your servers do not see them.
+Three things to be straight about in the onboarding copy, because getting them wrong is a support problem and a store-review problem:
+
+- A ChatGPT Plus, Claude Pro/Max, or Gemini app subscription is not an API key for any of the three and will not work here. None of the three providers has a consumer sign-in a third-party app can use — the chat product and the developer API are separate products with separate billing, even though the same company runs both.
+- Claude and OpenAI require a payment method on file with that provider before a key will successfully make a call. Gemini's free tier does not. Say this plainly before the user starts, not after a confusing failure.
+- Requests go straight from the device to whichever provider's key is active. Your trip content is in those requests. Your servers do not see them.
+
+## Getting a key, by provider
+
+This is the actual copy the key-setup screen shows once a provider is picked — short, numbered, and backed by a button that opens the exact right page rather than that provider's homepage. Verify every URL and step against that provider's own current docs before shipping; consoles move (Anthropic's moved from `console.anthropic.com` to `platform.claude.com` between this doc being written and now, which is exactly the kind of drift to expect again).
+
+**Gemini (the free option):**
+
+1. Open [aistudio.google.com/apikey](https://aistudio.google.com/apikey) — this button does it for you.
+2. Sign in with your Google account.
+3. Accept the terms if asked. Google creates a project and a key for you automatically.
+4. Copy the key and paste it back here.
+
+No card, no billing step.
+
+**Claude:**
+
+1. Open [platform.claude.com](https://platform.claude.com) — this button does it for you.
+2. Sign up, or sign in if you already have a Claude Console account (this is separate from a claude.ai login).
+3. Go to the API Keys page and click **Create key**. Give it any name.
+4. Copy the key immediately — the console only shows it once.
+5. Paste it back here.
+
+You may need to add a payment method in the console before the key can make a real call.
+
+**OpenAI:**
+
+1. Open [platform.openai.com/api-keys](https://platform.openai.com/api-keys) — this button does it for you.
+2. Sign up, or sign in if you already have an OpenAI platform account (this is separate from a ChatGPT login).
+3. Under Billing, add a payment method — the key will not work until you do.
+4. Back on the API keys page, click **Create new secret key**. Give it any name.
+5. Copy the key immediately — it's shown only once.
+6. Paste it back here.
 
 ## Provider boundary
 
-Nothing outside `src/ai/` imports the Anthropic SDK or knows Claude exists. The rest of the app talks to one interface.
+Nothing outside `src/ai/` imports any provider's SDK or knows which one is active. The rest of the app talks to one interface.
 
 ```ts
 export type AiCapability =
@@ -21,7 +56,7 @@ export type AiCapability =
   | 'enrichPlace' | 'draftChecklist' | 'askTrip'
 
 export interface AiProvider {
-  readonly id: 'claude' | 'none'
+  readonly id: 'claude' | 'openai' | 'gemini' | 'none'
   readonly available: boolean
   supports(c: AiCapability): boolean
 
@@ -34,7 +69,9 @@ export interface AiProvider {
 }
 ```
 
-`NullProvider` reports `available: false` and throws `AiUnavailableError` from every method. The UI checks `available` and renders no AI affordances at all when it is false. No greyed-out buttons advertising a feature the user cannot reach.
+Four implementations live in `src/ai/`: `claude/`, `openai/`, `gemini/`, each wrapping that provider's own SDK behind the exact same methods, plus `none.ts`. A small registry picks the active one from whichever provider has a verified key stored, and swaps cleanly if the user changes their pick in settings.
+
+`NullProvider` reports `available: false` and throws `AiUnavailableError` from every method. The UI checks `available` and renders no AI affordances at all when it is false. No greyed-out buttons advertising a feature the user cannot reach — this holds exactly the same whether there's no key at all or the chosen provider's key just failed verification.
 
 ## Nothing writes directly
 
@@ -49,6 +86,12 @@ Suggestions render in teal. Flags render as a banner on the day they concern plu
 This is the single most important rule in the AI layer. The model is least reliable exactly where a wrong edit hurts most: travel times between two places, whether a museum shuts on Tuesdays, when a train booking window opens. A suggestion the user rejects costs nothing. A silent edit that moves dinner to a restaurant closed that night ruins an evening abroad.
 
 ## Request shape
+
+Every adapter has to clear the same bar regardless of provider: structured output validated by a Zod schema before anything reaches the review queue, streaming for `askTrip`, image input for `parseBooking`'s boarding-pass-photo case, a web-search-backed tool for `enrichPlace` and the booking-window half of `auditTrip`, and some form of prompt caching so re-running an audit on an unchanged trip doesn't re-pay full input price. Confirm each provider's current SDK still covers all five before building that adapter — don't assume parity just because Claude's does.
+
+One caveat already worth flagging: Gemini's free tier through AI Studio does not include context caching (a paid-tier feature on their side), so the "cache the trip, only the question changes" cost strategy below works on Claude and OpenAI but not on a Gemini free-tier key. Say so in the usage screen rather than let the user wonder why Gemini calls don't get cheaper on repeat.
+
+### Claude adapter
 
 Defaults, to confirm against the current SDK docs when phase 5 starts:
 
@@ -84,6 +127,10 @@ Notes on each piece:
 - **Streaming.** `askTrip` streams. Anything with a large `max_tokens` streams
 - **Web search.** `enrichPlace` and the booking-window half of `auditTrip` use the server-side web search tool rather than recalled facts. Opening hours and booking windows change, and a confidently wrong answer about either is worse than no answer
 
+### OpenAI and Gemini adapters
+
+Not written yet, and deliberately not drafted here as code — don't guess SDK usage, same rule as the Claude block above. Each needs its own equivalent of every line item in the notes above (model/effort setting, structured output + Zod validation, refusal/safety handling, caching where the provider supports it, streaming for `askTrip`, a web-search tool for the two capabilities that need current facts), built against that provider's own current docs at the time, not inferred from the Claude shape. The one known structural difference to design around up front: Gemini's free tier doesn't get context caching (see above), so its adapter's cost story in the usage meter is "full price every call," not "cheap after the first."
+
 ## Trip serializer
 
 `src/ai/context.ts` turns a trip into a compact, stable text block. It is the single most performance-sensitive piece of the AI layer, because it is the cached prefix on every call.
@@ -113,11 +160,13 @@ Requirements:
 
 ## Cost and transparency
 
-Nothing Claude-related is stored in Supabase — see `docs/supabase-plan.md`. Usage tracking is device-local only: a small local log (AsyncStorage, or a local-only table PowerSync never syncs) records capability, model, token counts from `response.usage`, and an estimated cost per call, built entirely on-device. Settings reads that local log to show the running total for the month and a per-capability breakdown.
+Nothing AI-related is stored in Supabase — see `docs/supabase-plan.md`. Usage tracking is device-local only: a small local log (AsyncStorage, or a local-only table with no pull, no Realtime subscription, and no row in the mutation queue ever pointed at it) records provider, capability, model, token counts from the response's usage data, and an estimated cost per call, built entirely on-device. Settings reads that local log to show the running total for the month and a per-capability, per-provider breakdown.
 
-The user is paying, so show them the bill. It also makes the caching work visible: once the prefix is cached, the audit gets much cheaper to re-run, and they should be able to see that. The trade-off is that this resets on a new device or a cleared app — accepted deliberately in exchange for not holding a cross-device record of someone's AI usage habits server-side.
+The user is paying (except on Gemini's free tier, where "cost" is really "how close to the rate limit"), so show them the bill, or the quota, honestly per provider. It also makes the caching work visible on the two providers that support it: once the prefix is cached, the audit gets much cheaper to re-run, and they should be able to see that — call out plainly on a Gemini key that this doesn't apply. The trade-off is that this resets on a new device or a cleared app — accepted deliberately in exchange for not holding a cross-device record of someone's AI usage habits server-side.
 
 ## Key storage
+
+One stored key per provider the user has set up, each under its own `expo-secure-store` entry keyed by provider id, so switching the active provider in settings never requires re-pasting a key already verified once.
 
 | Platform | Storage | Notes |
 | --- | --- | --- |
@@ -127,11 +176,12 @@ The user is paying, so show them the bill. It also makes the caching work visibl
 
 Web gets an explicit "remember this key on this device" opt-in that states it will be stored in browser storage and what that exposes. Default off. Do not quietly fall back to `localStorage`.
 
-On paste, verify the key with a `models.list()` call before saving. Show which models it can reach. A key that fails verification never gets stored.
+On paste, verify the key with a cheap live call before saving — a models-list-style request on each provider's own SDK, exact method confirmed per provider rather than assumed to match Claude's `models.list()`. Show which models it can reach. A key that fails verification never gets stored, and the failure message should distinguish "key is malformed" from "key is valid but billing isn't set up yet" wherever the provider's own error makes that distinguishable — the second one is a known, expected state on Claude and OpenAI, not a bug.
 
 ## Errors
 
-- `stop_reason === 'refusal'`: check it before reading content, and surface the category rather than a generic failure
-- Rate limits and 5xx: the SDK retries. Surface the delay rather than a spinner that never ends
+- `stop_reason === 'refusal'` (or that provider's equivalent signal): check it before reading content, and surface the category rather than a generic failure
+- Rate limits and 5xx: the SDK retries. Surface the delay rather than a spinner that never ends. On Gemini's free tier, a rate limit is the expected ceiling, not an outage, say so
 - No network: the provider reports unavailable, every AI entry point hides, the planner keeps working
+- No billing on file (Claude, OpenAI): a distinct, specific error pointing back at that provider's billing page, not a generic failure
 - Schema validation failure: show it, log it to the local usage log with `status = 'error'`, write nothing to Supabase

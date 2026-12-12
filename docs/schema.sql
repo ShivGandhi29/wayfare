@@ -1,7 +1,8 @@
 -- Wayfare schema. The canonical sketch — supabase/migrations/*_init_schema.sql
 -- is generated from this file, so keep them in sync if either one changes.
--- Verify every default against what the PowerSync client schema can
--- reproduce locally once phase 2 (offline sync) starts.
+-- Every trip-scoped table needs a matching local SQLite mirror in
+-- src/db/schema.ts once it's wired into the hand-rolled offline/sync layer
+-- (see PLAN.md's Offline and sync) -- `trips` is the only one done so far.
 
 create extension if not exists "pgcrypto";
 create schema if not exists app;
@@ -352,3 +353,14 @@ begin
 end $$;
 create trigger trips_seed_owner after insert on trips
   for each row execute function app.seed_owner_membership();
+
+-- ---------------------------------------------------------------- realtime
+
+-- postgres_changes fires nothing for a table until it's added here --
+-- RLS still gates what any given connection actually receives (Realtime
+-- enforces the same policies as a normal authenticated request), this is
+-- the separate, easy-to-forget step that turns events on for the table at
+-- all. Add every trip-scoped table as its local SQLite mirror gets built
+-- (see src/db/sync.ts) -- trips and destinations are wired up so far.
+alter publication supabase_realtime add table trips;
+alter publication supabase_realtime add table destinations;

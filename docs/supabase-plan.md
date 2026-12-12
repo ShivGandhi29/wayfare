@@ -13,10 +13,10 @@ Not every piece of app state is a Supabase row. Before going table-by-table, her
 
 | Tier | Where it lives | Examples | Ever syncs to Supabase? |
 | --- | --- | --- | --- |
-| **Shared trip data** | Supabase Postgres, mirrored to every member's device by PowerSync | Days, places, bookings, checklist, members, flags | Yes — this is the whole point of it |
+| **Shared trip data** | Supabase Postgres, mirrored to every member's device by a local SQLite table per table, kept current via pull-on-start plus a Realtime `postgres_changes` subscription | Days, places, bookings, checklist, members, flags | Yes — this is the whole point of it |
 | **Device-only state** | Keychain/Keystore, AsyncStorage, or just React state | The Anthropic API key, an in-progress Ask Wayfare question, which theme is picked, the sync-status indicator, scroll position | **Never.** No migration, no table, no column exists for these anywhere in Postgres |
 
-PowerSync mirrors Postgres schema 1:1 to every device that syncs a trip's bucket, so trimming a column out of Supabase trims it out of every device's local copy too. A lean server schema is a lean schema everywhere, not just a lean bill. The device-only tier is how the Claude-related decision above is actually enforced in code, not just in intent: there is no `ai_runs` table, no `prompt` column, no `response` column anywhere for a sync bucket to pick up, so there is nothing for a bug to accidentally leak into Postgres.
+Each local mirror table matches its one Postgres table's columns 1:1 (see `src/db/schema.ts`), so trimming a column out of Supabase trims it out of every device's local copy too. A lean server schema is a lean schema everywhere, not just a lean bill. The device-only tier is how the Claude-related decision above is actually enforced in code, not just in intent: there is no `ai_runs` table, no `prompt` column, no `response` column anywhere for a Realtime subscription to pick up, so there is nothing for a bug to accidentally leak into Postgres.
 
 ## What counts as "AI data" — and what doesn't
 
@@ -38,7 +38,7 @@ The test for which bucket something falls into: **would a human collaborator pro
 
 `docs/ai-layer.md` originally planned an `ai_runs` table logging model, token counts, and estimated cost per call, synced so a user could see spend across devices. That table is gone from `docs/schema.sql`.
 
-Instead: the app keeps a small local log (AsyncStorage or a local-only SQLite table PowerSync never syncs) of token counts and estimated cost per call, built straight from `response.usage` on the client. The usage screen in settings reads that local log. It resets if the user switches devices or clears app data — a known, accepted trade-off for not having a cloud copy of "how much AI use this account generates," which is itself a mildly sensitive signal about someone's habits and not worth the row.
+Instead: the app keeps a small local log (AsyncStorage or a local-only SQLite table with no pull, no Realtime subscription, and no row in the mutation queue ever pointed at it) of token counts and estimated cost per call, built straight from `response.usage` on the client. The usage screen in settings reads that local log. It resets if the user switches devices or clears app data — a known, accepted trade-off for not having a cloud copy of "how much AI use this account generates," which is itself a mildly sensitive signal about someone's habits and not worth the row.
 
 If cross-device spend visibility turns out to matter later, the fix is additive — a table storing only `{model, capability, input_tokens, output_tokens, cost_estimate, created_at}`, deliberately never the prompt or response — not a reversal of the no-AI-content rule above.
 
@@ -90,7 +90,7 @@ Checked against Supabase's current published limits, not assumed from memory:
 | --- | --- | --- |
 | 500 MB database | A fully-built trip is ~60–100 KB of rows; call it 300 KB with index overhead to be pessimistic | ~1.6M trips — not a real constraint at any scale this app will reach |
 | 1 GB file storage | Profile photos are the only bytes stored anywhere in the schema | See below — the one limit worth engineering for |
-| 5 GB egress/month | PowerSync syncs row deltas, not full re-downloads; photos are the main bandwidth cost | Only a concern at real user-growth scale with unresized photos |
+| 5 GB egress/month | Realtime pushes row deltas, not full re-downloads; the only full re-fetch is pull-on-start. Photos are the main bandwidth cost | Only a concern at real user-growth scale with unresized photos |
 | 50,000 MAU | Irrelevant for a friends-and-family trip planner | Not applicable |
 | Realtime: 200 concurrent connections | Live presence / co-editing | Would need 200 people editing trips at the same instant |
 | 2 active projects, pauses after 1 week idle | Not a capacity limit — an operational gotcha during development | Unpause takes 10 seconds in the dashboard; just don't be surprised by it |

@@ -6,6 +6,7 @@ import { Button } from '@/design/button'
 import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
 import { radius, spacing } from '@/design/tokens'
+import { useAuth } from '@/lib/auth-context'
 import { DEV_TEST_ACCOUNTS, devQuickSignIn, isLocalDevStack } from '@/lib/dev-auth'
 import { supabase } from '@/lib/supabase'
 
@@ -13,6 +14,7 @@ type Stage = 'email' | 'code'
 
 export default function SignIn() {
   const { colors } = useAppTheme()
+  const { enterPreviewMode } = useAuth()
   const [stage, setStage] = useState<Stage>('email')
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
@@ -146,6 +148,20 @@ export default function SignIn() {
             />
           </View>
         )}
+
+        {__DEV__ ? (
+          <View style={[styles.devPanel, { borderColor: colors.line }]}>
+            <Text variant='bodySemibold' size='label'>
+              Preview mode
+            </Text>
+            <Text size='small' color={colors.soft} style={{ marginTop: 2, marginBottom: spacing.sm }}>
+              Jump straight to the app with a fake, local-only session — no Supabase stack, no network, nothing to start
+              first. Every screen works off local SQLite alone; nothing here ever reaches a server, so nothing you
+              create in preview will sync anywhere.
+            </Text>
+            <Button title='Preview without a server' variant='ghost' onPress={enterPreviewMode} />
+          </View>
+        ) : null}
 
         {__DEV__ && Platform.OS !== 'web' && isLocalDevStack() ? (
           <View style={[styles.devPanel, { borderColor: colors.info, backgroundColor: colors.infoBg }]}>

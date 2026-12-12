@@ -1,20 +1,19 @@
 import { useCallback, useState } from 'react'
-import { FlatList, StyleSheet, TextInput, View } from 'react-native'
+import { FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { useFocusEffect } from 'expo-router'
-import { v4 as uuid } from 'uuid'
+import { router, useFocusEffect } from 'expo-router'
 
+import { createTrip as createLocalTrip } from '@/db/mutations/trips'
+import { getTrips, type LocalTripRow } from '@/db/queries/trips'
+import { pullTrips } from '@/db/sync'
 import { Button } from '@/design/button'
+import { SyncIndicator } from '@/design/sync-indicator'
 import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
 import { radius, spacing } from '@/design/tokens'
 import { useAuth } from '@/lib/auth-context'
 import { supabase } from '@/lib/supabase'
-import { timeoutSignal } from '@/lib/timeout-signal'
-
-const QUERY_TIMEOUT_MS = 10000
-
-type TripRow = { id: string; title: string; start_date: string; end_date: string }
+import { useSync } from '@/lib/sync-context'
 
 function toDateOnly(d: Date) {
   return d.toISOString().slice(0, 10)
@@ -22,33 +21,20 @@ function toDateOnly(d: Date) {
 
 export default function Trips() {
   const { colors } = useAppTheme()
-  const { session } = useAuth()
-  const [trips, setTrips] = useState<TripRow[]>([])
+  const { session, isPreview, exitPreviewMode } = useAuth()
+  const { version } = useSync()
+  const [trips, setTrips] = useState<LocalTripRow[]>([])
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [title, setTitle] = useState('')
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const loadTrips = useCallback(async () => {
-    setLoading(true)
-    setError(null)
     try {
-      const { data, error: loadError } = await supabase
-        .from('trips')
-        .select('id, title, start_date, end_date')
-        .order('start_date', { ascending: true })
-        .abortSignal(timeoutSignal(QUERY_TIMEOUT_MS))
-      if (loadError) {
-        setError(loadError.message)
-      } else {
-        setTrips(data ?? [])
-      }
+      setTrips(await getTrips())
     } catch (e) {
-      setError(
-        e instanceof Error && e.name === 'AbortError'
-          ? 'Timed out reaching Supabase. Check your connection and pull to retry.'
-          : String(e)
-      )
+      setError(String(e))
     }
     setLoading(false)
   }, [])
@@ -57,11 +43,24 @@ export default function Trips() {
   // the most likely way data changes right now is this same screen's own
   // "create trip" form, but this also covers coming back from a future
   // trip-detail screen without needing a manual refresh affordance.
+  //
+  // `version` is in the dep list purely to retrigger this while the screen
+  // stays focused -- the local mirror can change for reasons this screen
+  // didn't cause: a realtime event from another device, a queued mutation
+  // finally flushing once back online.
   useFocusEffect(
     useCallback(() => {
       loadTrips()
-    }, [loadTrips])
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- version is a deliberate extra trigger, not a missing read
+    }, [loadTrips, version])
   )
+
+  async function handlePullToRefresh() {
+    setRefreshing(true)
+    await pullTrips()
+    await loadTrips()
+    setRefreshing(false)
+  }
 
   async function createTrip() {
     const trimmed = title.trim()
@@ -73,25 +72,16 @@ export default function Trips() {
     end.setDate(end.getDate() + 6)
 
     try {
-      const { error: insertError } = await supabase
-        .from('trips')
-        .insert({
-          id: uuid(),
-          owner_id: session.user.id,
-          created_by: session.user.id,
-          title: trimmed,
-          start_date: toDateOnly(today),
-          end_date: toDateOnly(end),
-        })
-        .abortSignal(timeoutSignal(QUERY_TIMEOUT_MS))
-      if (insertError) {
-        setError(insertError.message)
-        return
-      }
+      await createLocalTrip({
+        title: trimmed,
+        startDate: toDateOnly(today),
+        endDate: toDateOnly(end),
+        ownerId: session.user.id,
+      })
       setTitle('')
-      loadTrips()
+      await loadTrips()
     } catch (e) {
-      setError(e instanceof Error && e.name === 'AbortError' ? 'Timed out reaching Supabase. Try again.' : String(e))
+      setError(String(e))
     } finally {
       setCreating(false)
     }
@@ -103,16 +93,24 @@ export default function Trips() {
         <Text variant='display' size='h2'>
           Your trips
         </Text>
-        <Text
-          variant='bodyMedium'
-          size='label'
-          color={colors.soft}
-          onPress={() => supabase.auth.signOut()}
-          style={{ padding: spacing.sm }}
-        >
-          Sign out
-        </Text>
+        <View style={styles.headerRight}>
+          <SyncIndicator />
+          <Text
+            variant='bodyMedium'
+            size='label'
+            color={colors.soft}
+            onPress={() => (isPreview ? exitPreviewMode() : supabase.auth.signOut())}
+            style={{ padding: spacing.sm }}
+          >
+            {isPreview ? 'Exit preview' : 'Sign out'}
+          </Text>
+        </View>
       </View>
+      {isPreview ? (
+        <Text size='small' color={colors.info} style={{ paddingHorizontal: spacing.lg, marginTop: -spacing.sm }}>
+          Previewing — nothing here is saved to a server.
+        </Text>
+      ) : null}
 
       <View style={[styles.newTrip, { borderColor: colors.line }]}>
         <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
@@ -139,8 +137,8 @@ export default function Trips() {
         data={trips}
         keyExtractor={(t) => t.id}
         contentContainerStyle={styles.list}
-        refreshing={loading}
-        onRefresh={loadTrips}
+        refreshing={refreshing}
+        onRefresh={handlePullToRefresh}
         ListEmptyComponent={
           loading ? undefined : (
             <Text color={colors.soft} style={{ padding: spacing.lg, textAlign: 'center' }}>
@@ -149,14 +147,18 @@ export default function Trips() {
           )
         }
         renderItem={({ item }) => (
-          <View style={[styles.tripRow, { borderColor: colors.line }]}>
+          <Pressable
+            accessibilityRole='button'
+            onPress={() => router.push({ pathname: '/trip/[id]', params: { id: item.id } })}
+            style={({ pressed }) => [styles.tripRow, { borderColor: colors.line, opacity: pressed ? 0.7 : 1 }]}
+          >
             <Text variant='bodySemibold' size='body'>
               {item.title}
             </Text>
             <Text size='small' color={colors.soft}>
               {item.start_date} – {item.end_date}
             </Text>
-          </View>
+          </Pressable>
         )}
       />
     </SafeAreaView>
@@ -172,6 +174,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
   },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   newTrip: { margin: spacing.lg, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },
   newTripRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   input: {

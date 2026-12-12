@@ -9,6 +9,7 @@ import * as SplashScreen from 'expo-splash-screen'
 import { useEffect } from 'react'
 
 import { AuthProvider, useAuth } from '@/lib/auth-context'
+import { SyncProvider } from '@/lib/sync-context'
 import { ThemeProvider } from '@/design/theme'
 
 SplashScreen.preventAutoHideAsync()
@@ -30,7 +31,9 @@ export default function RootLayout() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <RootNavigator />
+        <SyncProvider>
+          <RootNavigator />
+        </SyncProvider>
       </AuthProvider>
     </ThemeProvider>
   )
@@ -53,6 +56,7 @@ function RootNavigator() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Protected guard={!!session}>
         <Stack.Screen name='index' />
+        <Stack.Screen name='trip/[id]/index' />
       </Stack.Protected>
       <Stack.Protected guard={!session}>
         <Stack.Screen name='(auth)/sign-in' />
