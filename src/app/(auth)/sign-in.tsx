@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { Button } from '@/design/button'
 import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
 import { radius, spacing } from '@/design/tokens'
+import { DEV_TEST_ACCOUNTS, devQuickSignIn, isLocalDevStack } from '@/lib/dev-auth'
 import { supabase } from '@/lib/supabase'
 
 type Stage = 'email' | 'code'
@@ -17,6 +18,19 @@ export default function SignIn() {
   const [code, setCode] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [devLoading, setDevLoading] = useState<string | null>(null)
+
+  async function devSignIn(devEmail: string) {
+    setError(null)
+    setDevLoading(devEmail)
+    try {
+      await devQuickSignIn(devEmail)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setDevLoading(null)
+    }
+  }
 
   async function sendCode() {
     const trimmed = email.trim()
@@ -132,6 +146,31 @@ export default function SignIn() {
             />
           </View>
         )}
+
+        {__DEV__ && Platform.OS !== 'web' && isLocalDevStack() ? (
+          <View style={[styles.devPanel, { borderColor: colors.info, backgroundColor: colors.infoBg }]}>
+            <Text variant='bodySemibold' size='label' color={colors.info}>
+              Local dev shortcuts
+            </Text>
+            <Text size='small' color={colors.soft} style={{ marginTop: 2, marginBottom: spacing.sm }}>
+              Reads the code straight out of Mailpit — only works against the local Supabase stack on a native build,
+              never a build anyone else runs. (Not on web: Mailpit has no CORS headers, so a browser blocks it.)
+            </Text>
+            <View style={styles.devRow}>
+              {DEV_TEST_ACCOUNTS.map((devEmail) => (
+                <Button
+                  key={devEmail}
+                  title={devEmail.replace('@wayfare.test', '')}
+                  variant='ghost'
+                  loading={devLoading === devEmail}
+                  disabled={devLoading !== null && devLoading !== devEmail}
+                  onPress={() => devSignIn(devEmail)}
+                  style={styles.devButton}
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   )
@@ -148,4 +187,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   input: { minHeight: 48, borderWidth: 1, borderRadius: radius.card, paddingHorizontal: spacing.md, fontSize: 16 },
+  devPanel: { marginTop: spacing.xxl, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },
+  devRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  devButton: { flexGrow: 1, minWidth: 100 },
 })
