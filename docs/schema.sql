@@ -216,22 +216,9 @@ create table flags (
   deleted_at   timestamptz
 );
 
--- ---------------------------------------------------------------- ai usage
-
-create table ai_runs (
-  id             uuid primary key,
-  trip_id        uuid references trips on delete cascade,
-  user_id        uuid not null references profiles on delete cascade,
-  capability     text not null,            -- 'auditTrip' | 'draftDay' | ...
-  model          text not null,
-  input_tokens   int,
-  cache_read_tokens int,
-  output_tokens  int,
-  cost_estimate_usd numeric(10,6),
-  status         text not null,            -- 'ok' | 'error' | 'refusal'
-  error          text,
-  created_at     timestamptz not null default now()
-);
+-- No ai_runs table. Nothing Claude-related — prompts, responses, token or
+-- cost logs — is stored in Supabase. Usage tracking is device-local only.
+-- See docs/supabase-plan.md for the full reasoning and the two-tier data map.
 
 -- ---------------------------------------------------------------- rls
 
@@ -266,7 +253,6 @@ alter table checklist_items enable row level security;
 alter table bookings        enable row level security;
 alter table ideas           enable row level security;
 alter table flags           enable row level security;
-alter table ai_runs         enable row level security;
 alter table profiles        enable row level security;
 
 create policy trip_read   on trips for select using (app.is_member(id));
@@ -284,9 +270,6 @@ create policy members_manage on trip_members for all
 create policy dayitems_read  on day_items for select using (app.is_member(trip_id));
 create policy dayitems_write on day_items for all    using (app.can_edit(trip_id))
                                                      with check (app.can_edit(trip_id));
-
-create policy airuns_own on ai_runs for all using (user_id = auth.uid())
-                                            with check (user_id = auth.uid());
 
 create policy profile_self on profiles for all using (id = auth.uid()) with check (id = auth.uid());
 create policy profile_peers on profiles for select using (

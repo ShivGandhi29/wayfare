@@ -113,9 +113,9 @@ Requirements:
 
 ## Cost and transparency
 
-`ai_runs` records capability, model, token counts from `response.usage`, and an estimated cost per call. Settings shows the running total for the month and a per-capability breakdown.
+Nothing Claude-related is stored in Supabase — see `docs/supabase-plan.md`. Usage tracking is device-local only: a small local log (AsyncStorage, or a local-only table PowerSync never syncs) records capability, model, token counts from `response.usage`, and an estimated cost per call, built entirely on-device. Settings reads that local log to show the running total for the month and a per-capability breakdown.
 
-The user is paying, so show them the bill. It also makes the caching work visible: once the prefix is cached, the audit gets much cheaper to re-run, and they should be able to see that.
+The user is paying, so show them the bill. It also makes the caching work visible: once the prefix is cached, the audit gets much cheaper to re-run, and they should be able to see that. The trade-off is that this resets on a new device or a cleared app — accepted deliberately in exchange for not holding a cross-device record of someone's AI usage habits server-side.
 
 ## Key storage
 
@@ -134,4 +134,4 @@ On paste, verify the key with a `models.list()` call before saving. Show which m
 - `stop_reason === 'refusal'`: check it before reading content, and surface the category rather than a generic failure
 - Rate limits and 5xx: the SDK retries. Surface the delay rather than a spinner that never ends
 - No network: the provider reports unavailable, every AI entry point hides, the planner keeps working
-- Schema validation failure: show it, log it to `ai_runs` with `status = 'error'`, write nothing
+- Schema validation failure: show it, log it to the local usage log with `status = 'error'`, write nothing to Supabase

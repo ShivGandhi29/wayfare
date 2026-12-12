@@ -16,6 +16,7 @@ A standalone project — no connection to Detour or appdetour.com. A trip planne
 | Offline | True offline-first. Local SQLite is the source of truth, syncs bidirectionally to Supabase | People use travel apps abroad on bad roaming. Read-only caching would fail the main use case |
 | Platforms | Expo universal: one codebase for iOS, Android and web via Expo Router and React Native Web | Matches the stack you already run in Detour |
 | AI posture | Every Claude output lands in a review queue as a suggestion. Nothing writes to the trip until the user taps accept | The model is weakest at travel times and opening hours, which is exactly where a silent wrong edit does damage |
+| Supabase data | Lean relational schema (one row per day/place/item, trimmed to used columns only), and nothing Claude-related — no prompts, responses, or usage logs — ever stored server-side | Keeps the BYOK boundary real end to end, and keeps the server schema no bigger than what friends-sharing-a-trip actually requires. Full reasoning and table-by-table map in `docs/supabase-plan.md` |
 
 ## Stack
 
@@ -68,7 +69,7 @@ wayfare/
     functions/                invite redemption, anything needing a service role
     sync-rules.yaml           PowerSync bucket definitions
   docs/
-    schema.sql  design-tokens.md  ai-layer.md
+    schema.sql  supabase-plan.md  design-tokens.md  ai-layer.md
 ```
 
 ## Data model
@@ -87,7 +88,8 @@ Full SQL sketch in `docs/schema.sql`. The shape:
 - `bookings` holds flights, trains, hotels and tours, with `for_member_ids` so each traveller sees their own legs
 - `ideas` is the backlog of things that did not make the plan
 - `flags` holds the problems Claude finds: duplicates, impossible travel times, closing days, date typos
-- `ai_runs` logs model, tokens and estimated cost per call so the user can see what they are spending
+
+No table logs prompts, responses, or AI usage. See `docs/supabase-plan.md` for the full data-minimization plan and exactly where that line is drawn.
 
 Four rules that make offline work:
 
@@ -218,7 +220,7 @@ Each phase ends with something you can run and look at.
 
 **4. Friends.** Invites, deep links, redemption function, roles, Realtime presence. Ends with two accounts editing one trip on two devices.
 
-**5. AI plumbing.** Provider interface, NullProvider, key setup and verification, trip serializer, `ai_runs` logging and the usage meter, review queue UI with nothing in it yet. Ends with a verified key and a working usage screen.
+**5. AI plumbing.** Provider interface, NullProvider, key setup and verification, trip serializer, a local (device-only, unsynced) usage log and meter, review queue UI with nothing in it yet. Ends with a verified key and a working usage screen.
 
 **6. AI features.** Audit first, then draft day, booking parse, place enrichment, checklist draft, ask. Each one ships behind its own flag. Ends when every feature writes only into the review queue.
 
