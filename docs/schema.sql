@@ -1,9 +1,18 @@
--- Wayfare schema sketch. Not a migration yet: split into ordered files under
--- supabase/migrations/ at phase 1, and verify every default against what the
--- PowerSync client schema can reproduce locally.
+-- Wayfare schema. The canonical sketch — supabase/migrations/*_init_schema.sql
+-- is generated from this file, so keep them in sync if either one changes.
+-- Verify every default against what the PowerSync client schema can
+-- reproduce locally once phase 2 (offline sync) starts.
 
 create extension if not exists "pgcrypto";
 create schema if not exists app;
+
+-- USAGE on a non-public schema is not granted to PUBLIC by default. Without
+-- this, every RLS policy below that calls app.is_member()/app.can_edit()
+-- fails for real users with "permission denied for schema app" -- SECURITY
+-- DEFINER only changes whose privileges the function body runs with, it
+-- doesn't exempt the caller from needing to resolve/invoke the function at
+-- all, which is a schema-level check that happens first.
+grant usage on schema app to authenticated, anon;
 
 -- ---------------------------------------------------------------- enums
 
@@ -266,10 +275,41 @@ create policy members_manage on trip_members for all
 
 -- trip_invites gets no client policy at all. Edge Function only.
 
--- Repeat this pair for every trip-scoped content table:
+-- Same read/write pair on every trip-scoped content table: anyone on the
+-- trip can read, only an owner or editor can write. Enabling RLS on a table
+-- with no policy default-denies everything, including to the owner, so this
+-- pair has to exist for every single one of them, not just day_items.
+create policy destinations_read  on destinations for select using (app.is_member(trip_id));
+create policy destinations_write on destinations for all    using (app.can_edit(trip_id))
+                                                             with check (app.can_edit(trip_id));
+
+create policy places_read  on places for select using (app.is_member(trip_id));
+create policy places_write on places for all    using (app.can_edit(trip_id))
+                                                with check (app.can_edit(trip_id));
+
+create policy days_read  on days for select using (app.is_member(trip_id));
+create policy days_write on days for all    using (app.can_edit(trip_id))
+                                            with check (app.can_edit(trip_id));
+
 create policy dayitems_read  on day_items for select using (app.is_member(trip_id));
 create policy dayitems_write on day_items for all    using (app.can_edit(trip_id))
                                                      with check (app.can_edit(trip_id));
+
+create policy checklist_read  on checklist_items for select using (app.is_member(trip_id));
+create policy checklist_write on checklist_items for all    using (app.can_edit(trip_id))
+                                                             with check (app.can_edit(trip_id));
+
+create policy bookings_read  on bookings for select using (app.is_member(trip_id));
+create policy bookings_write on bookings for all    using (app.can_edit(trip_id))
+                                                    with check (app.can_edit(trip_id));
+
+create policy ideas_read  on ideas for select using (app.is_member(trip_id));
+create policy ideas_write on ideas for all    using (app.can_edit(trip_id))
+                                              with check (app.can_edit(trip_id));
+
+create policy flags_read  on flags for select using (app.is_member(trip_id));
+create policy flags_write on flags for all    using (app.can_edit(trip_id))
+                                              with check (app.can_edit(trip_id));
 
 create policy profile_self on profiles for all using (id = auth.uid()) with check (id = auth.uid());
 create policy profile_peers on profiles for select using (
@@ -281,10 +321,30 @@ create policy profile_peers on profiles for select using (
 
 create or replace function app.touch() returns trigger language plpgsql as $$
 begin new.updated_at = now(); return new; end $$;
--- attach to every table with updated_at
 
--- Owner joins their own trip automatically.
-create or replace function app.seed_owner_membership() returns trigger language plpgsql as $$
+-- Every table with an updated_at column gets this. Missing one here means
+-- that table's updated_at silently never changes.
+do $$
+declare t text;
+begin
+  foreach t in array array['profiles','trips','destinations','places','days',
+                            'day_items','checklist_items','bookings','ideas','flags']
+  loop
+    execute format(
+      'create trigger touch before update on %I for each row execute function app.touch()', t
+    );
+  end loop;
+end $$;
+
+-- Owner joins their own trip automatically. Security definer is load-bearing
+-- here, not just a pattern match: as the inserting user (security invoker),
+-- this insert's own RLS check (members_manage) needs to see the just-created
+-- trips row via trip_read, which needs is_member(trip_id) true, which needs
+-- the owner's trip_members row to already exist -- the row this trigger is
+-- trying to create in the first place. The owner could never become their
+-- trip's first member without the bypass.
+create or replace function app.seed_owner_membership() returns trigger
+language plpgsql security definer set search_path = public as $$
 begin
   insert into trip_members (trip_id, user_id, role) values (new.id, new.owner_id, 'owner')
   on conflict do nothing;

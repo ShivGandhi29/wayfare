@@ -1,3 +1,5 @@
+import 'react-native-get-random-values'
+
 import { BarlowCondensed_600SemiBold, BarlowCondensed_700Bold } from '@expo-google-fonts/barlow-condensed'
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter'
 import { NotoSansSC_500Medium } from '@expo-google-fonts/noto-sans-sc'
@@ -6,6 +8,7 @@ import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { useEffect } from 'react'
 
+import { AuthProvider, useAuth } from '@/lib/auth-context'
 import { ThemeProvider } from '@/design/theme'
 
 SplashScreen.preventAutoHideAsync()
@@ -20,19 +23,42 @@ export default function RootLayout() {
     NotoSansSC_500Medium,
   })
 
-  useEffect(() => {
-    if (fontsLoaded) {
-      SplashScreen.hideAsync()
-    }
-  }, [fontsLoaded])
-
   if (!fontsLoaded) {
     return null
   }
 
   return (
     <ThemeProvider>
-      <Stack screenOptions={{ headerShown: false }} />
+      <AuthProvider>
+        <RootNavigator />
+      </AuthProvider>
     </ThemeProvider>
+  )
+}
+
+function RootNavigator() {
+  const { session, isLoading } = useAuth()
+
+  useEffect(() => {
+    if (!isLoading) {
+      SplashScreen.hideAsync()
+    }
+  }, [isLoading])
+
+  if (isLoading) {
+    return null
+  }
+
+  return (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={!!session}>
+        <Stack.Screen name='index' />
+      </Stack.Protected>
+      <Stack.Protected guard={!session}>
+        <Stack.Screen name='(auth)/sign-in' />
+      </Stack.Protected>
+      {/* Design-system reference, reachable either way -- no trip data on it. */}
+      <Stack.Screen name='dev-tokens' />
+    </Stack>
   )
 }

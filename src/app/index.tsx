@@ -1,202 +1,166 @@
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { useCallback, useState } from 'react'
+import { FlatList, StyleSheet, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { useFocusEffect } from 'expo-router'
+import { v4 as uuid } from 'uuid'
 
+import { Button } from '@/design/button'
 import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
-import { destinationAccents, fonts, palette, radius, semantic, spacing } from '@/design/tokens'
+import { radius, spacing } from '@/design/tokens'
+import { useAuth } from '@/lib/auth-context'
+import { supabase } from '@/lib/supabase'
 
-type Swatch = { label: string; hex: string }
+type TripRow = { id: string; title: string; start_date: string; end_date: string }
 
-function SwatchRow({ swatches }: { swatches: Swatch[] }) {
-  const { colors } = useAppTheme()
-  return (
-    <View style={styles.swatchRow}>
-      {swatches.map((s) => (
-        <View key={s.label} style={styles.swatchItem}>
-          <View style={[styles.swatch, { backgroundColor: s.hex, borderColor: colors.line }]} />
-          <Text variant='bodyMedium' size='label'>
-            {s.label}
-          </Text>
-          <Text size='label' color={colors.soft}>
-            {s.hex}
-          </Text>
-        </View>
-      ))}
-    </View>
-  )
+function toDateOnly(d: Date) {
+  return d.toISOString().slice(0, 10)
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+export default function Trips() {
   const { colors } = useAppTheme()
-  return (
-    <View style={styles.section}>
-      <Text variant='bodySemibold' size='label' color={colors.soft}>
-        {title}
-      </Text>
-      <View style={{ marginTop: spacing.sm }}>{children}</View>
-    </View>
+  const { session } = useAuth()
+  const [trips, setTrips] = useState<TripRow[]>([])
+  const [loading, setLoading] = useState(true)
+  const [title, setTitle] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const loadTrips = useCallback(async () => {
+    setLoading(true)
+    const { data, error: loadError } = await supabase
+      .from('trips')
+      .select('id, title, start_date, end_date')
+      .order('start_date', { ascending: true })
+    if (loadError) {
+      setError(loadError.message)
+    } else {
+      setTrips(data ?? [])
+    }
+    setLoading(false)
+  }, [])
+
+  // Reload every time this screen gains focus, not just on first mount --
+  // the most likely way data changes right now is this same screen's own
+  // "create trip" form, but this also covers coming back from a future
+  // trip-detail screen without needing a manual refresh affordance.
+  useFocusEffect(
+    useCallback(() => {
+      loadTrips()
+    }, [loadTrips])
   )
-}
 
-export default function TokensGallery() {
-  const { colors, mode, override, setOverride } = useAppTheme()
+  async function createTrip() {
+    const trimmed = title.trim()
+    if (!trimmed || !session?.user) return
+    setError(null)
+    setCreating(true)
+    const today = new Date()
+    const end = new Date(today)
+    end.setDate(end.getDate() + 6)
 
-  const neutrals: Swatch[] = [
-    { label: 'bg', hex: palette[mode].bg },
-    { label: 'panel', hex: palette[mode].panel },
-    { label: 'ink', hex: palette[mode].ink },
-    { label: 'soft', hex: palette[mode].soft },
-    { label: 'line', hex: palette[mode].line },
-    { label: 'red', hex: palette[mode].red },
-  ]
-
-  const semantics: Swatch[] = [
-    { label: 'suggest', hex: semantic[mode].suggest },
-    { label: 'booking', hex: semantic[mode].booking },
-    { label: 'warn', hex: semantic[mode].warn },
-    { label: 'blocker', hex: semantic[mode].blocker },
-    { label: 'info', hex: semantic[mode].info },
-  ]
-
-  const destinations: Swatch[] = destinationAccents.map((hex, i) => ({ label: `dest ${i + 1}`, hex }))
+    const { error: insertError } = await supabase.from('trips').insert({
+      id: uuid(),
+      owner_id: session.user.id,
+      created_by: session.user.id,
+      title: trimmed,
+      start_date: toDateOnly(today),
+      end_date: toDateOnly(end),
+    })
+    setCreating(false)
+    if (insertError) {
+      setError(insertError.message)
+      return
+    }
+    setTitle('')
+    loadTrips()
+  }
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: colors.bg }]}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text variant='display' size='hero'>
-          Wayfare
+      <View style={styles.header}>
+        <Text variant='display' size='h2'>
+          Your trips
         </Text>
-        <Text color={colors.soft} style={{ marginTop: spacing.xs }}>
-          Design tokens, rendering for real. Phase 0 scaffold — Expo + TypeScript strict, fonts, theme.
+        <Text
+          variant='bodyMedium'
+          size='label'
+          color={colors.soft}
+          onPress={() => supabase.auth.signOut()}
+          style={{ padding: spacing.sm }}
+        >
+          Sign out
         </Text>
+      </View>
 
-        <View style={[styles.themeRow, { borderColor: colors.line }]}>
-          {(['system', 'light', 'dark'] as const).map((opt) => {
-            const active = override === opt
-            return (
-              <Text
-                key={opt}
-                onPress={() => setOverride(opt)}
-                variant='bodySemibold'
-                size='label'
-                color={active ? colors.bg : colors.ink}
-                style={[
-                  styles.themePill,
-                  { backgroundColor: active ? colors.ink : 'transparent', borderColor: colors.line },
-                ]}
-              >
-                {opt}
-              </Text>
-            )
-          })}
+      <View style={[styles.newTrip, { borderColor: colors.line }]}>
+        <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
+          New trip
+        </Text>
+        <View style={styles.newTripRow}>
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            placeholder='Trip name'
+            placeholderTextColor={colors.soft}
+            style={[styles.input, { borderColor: colors.line, color: colors.ink }]}
+          />
+          <Button title='Create' onPress={createTrip} loading={creating} disabled={!title.trim()} />
         </View>
+        {error ? (
+          <Text color={colors.blocker} size='small' style={{ marginTop: spacing.sm }}>
+            {error}
+          </Text>
+        ) : null}
+      </View>
 
-        <Section title='Type scale — Barlow Condensed'>
-          <Text variant='display' size='hero'>
-            Hero 56
-          </Text>
-          <Text variant='display' size='h2'>
-            Heading 38
-          </Text>
-          <Text variant='displaySemibold' size='h3'>
-            Subheading 30
-          </Text>
-          <Text variant='display' size='count' color={colors.red}>
-            106
-          </Text>
-        </Section>
-
-        <Section title='Type scale — Inter'>
-          <Text size='body'>Body 16 — the itinerary text sits here.</Text>
-          <Text size='small' color={colors.soft}>
-            Small 15 — secondary notes and captions.
-          </Text>
-          <Text variant='bodyMedium' size='label' color={colors.soft}>
-            Label 13 — section labels, sentence case, never all caps.
-          </Text>
-        </Section>
-
-        <Section title='Local-language names — Noto Sans SC'>
-          <Text variant='local' size='body'>
-            伏見稲荷大社 · 錦市場 · 道頓堀
-          </Text>
-        </Section>
-
-        <Section title='Neutrals'>
-          <SwatchRow swatches={neutrals} />
-        </Section>
-
-        <Section title='Semantic — suggest / booking / warn / blocker / info'>
-          <SwatchRow swatches={semantics} />
-          <Text size='small' color={colors.soft} style={{ marginTop: spacing.sm }}>
-            These mean the same thing everywhere in the app. Suggest is teal on purpose — no destination accent may use
-            that hue.
-          </Text>
-        </Section>
-
-        <Section title='Destination accents'>
-          <SwatchRow swatches={destinations} />
-        </Section>
-
-        <Section title='Spacing scale'>
-          <View style={styles.spacingRow}>
-            {Object.entries(spacing).map(([key, value]) => (
-              <View key={key} style={styles.spacingItem}>
-                <View style={[styles.spacingBar, { width: value, backgroundColor: colors.red }]} />
-                <Text size='label' color={colors.soft}>
-                  {key} {value}
-                </Text>
-              </View>
-            ))}
+      <FlatList
+        data={trips}
+        keyExtractor={(t) => t.id}
+        contentContainerStyle={styles.list}
+        refreshing={loading}
+        onRefresh={loadTrips}
+        ListEmptyComponent={
+          loading ? undefined : (
+            <Text color={colors.soft} style={{ padding: spacing.lg, textAlign: 'center' }}>
+              No trips yet. Create your first one above.
+            </Text>
+          )
+        }
+        renderItem={({ item }) => (
+          <View style={[styles.tripRow, { borderColor: colors.line }]}>
+            <Text variant='bodySemibold' size='body'>
+              {item.title}
+            </Text>
+            <Text size='small' color={colors.soft}>
+              {item.start_date} – {item.end_date}
+            </Text>
           </View>
-        </Section>
-
-        <Section title='Radius'>
-          <View style={styles.spacingRow}>
-            {Object.entries(radius).map(([key, value]) => (
-              <View
-                key={key}
-                style={[
-                  styles.radiusBox,
-                  { borderRadius: value, borderColor: colors.line, backgroundColor: colors.panel },
-                ]}
-              >
-                <Text size='label' color={colors.soft}>
-                  {key}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </Section>
-
-        <Text size='label' color={colors.soft} style={{ marginTop: spacing.xl, marginBottom: spacing.xxl }}>
-          Fonts loaded: {Object.keys(fonts).length}. Mode: {mode} ({override}).
-        </Text>
-      </ScrollView>
+        )}
+      />
     </SafeAreaView>
   )
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { padding: spacing.lg, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  section: { marginTop: spacing.xl },
-  swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-  swatchItem: { width: 84, gap: 2 },
-  swatch: { width: 56, height: 56, borderRadius: radius.card, borderWidth: 1 },
-  themeRow: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.lg, alignSelf: 'flex-start' },
-  themePill: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.chip,
-    borderWidth: 1,
-    overflow: 'hidden',
-    minHeight: 36,
-    textAlign: 'center',
-    textAlignVertical: 'center',
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
   },
-  spacingRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, alignItems: 'flex-end' },
-  spacingItem: { alignItems: 'center', gap: spacing.xs },
-  spacingBar: { height: 12, borderRadius: 3 },
-  radiusBox: { width: 72, height: 56, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  newTrip: { margin: spacing.lg, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },
+  newTripRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
+  input: {
+    flex: 1,
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: radius.card,
+    paddingHorizontal: spacing.md,
+    fontSize: 16,
+  },
+  list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.sm },
+  tripRow: { padding: spacing.md, borderWidth: 1, borderRadius: radius.card, gap: 2 },
 })

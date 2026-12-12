@@ -1,0 +1,151 @@
+import { useState } from 'react'
+import { ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+
+import { Button } from '@/design/button'
+import { Text } from '@/design/text'
+import { useAppTheme } from '@/design/theme'
+import { radius, spacing } from '@/design/tokens'
+import { supabase } from '@/lib/supabase'
+
+type Stage = 'email' | 'code'
+
+export default function SignIn() {
+  const { colors } = useAppTheme()
+  const [stage, setStage] = useState<Stage>('email')
+  const [email, setEmail] = useState('')
+  const [code, setCode] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+
+  async function sendCode() {
+    const trimmed = email.trim()
+    if (!trimmed) {
+      setError('Enter your email.')
+      return
+    }
+    setError(null)
+    setLoading(true)
+    const { error: sendError } = await supabase.auth.signInWithOtp({ email: trimmed })
+    setLoading(false)
+    if (sendError) {
+      setError(sendError.message)
+      return
+    }
+    setStage('code')
+  }
+
+  async function verifyCode() {
+    const trimmed = code.trim()
+    if (!trimmed) {
+      setError('Enter the code from your email.')
+      return
+    }
+    setError(null)
+    setLoading(true)
+    const { error: verifyError } = await supabase.auth.verifyOtp({
+      email: email.trim(),
+      token: trimmed,
+      type: 'email',
+    })
+    setLoading(false)
+    if (verifyError) {
+      setError(verifyError.message)
+      return
+    }
+    // No navigation call needed here: the root layout's Stack.Protected
+    // guards re-evaluate the moment the auth state change lands in
+    // AuthProvider, and swap to the signed-in screens on their own.
+  }
+
+  return (
+    <SafeAreaView style={[styles.screen, { backgroundColor: colors.bg }]}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps='handled'>
+        <Text variant='display' size='h2'>
+          Wayfare
+        </Text>
+        <Text color={colors.soft} style={{ marginTop: spacing.xs, marginBottom: spacing.xl }}>
+          {stage === 'email'
+            ? 'Sign in with your email — no password to remember.'
+            : `We sent a code to ${email.trim()}.`}
+        </Text>
+
+        {stage === 'email' ? (
+          <View>
+            <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
+              Email
+            </Text>
+            <TextInput
+              value={email}
+              onChangeText={setEmail}
+              placeholder='you@example.com'
+              placeholderTextColor={colors.soft}
+              autoCapitalize='none'
+              autoCorrect={false}
+              keyboardType='email-address'
+              textContentType='emailAddress'
+              autoComplete='email'
+              style={[styles.input, { borderColor: colors.line, color: colors.ink }]}
+            />
+            {error ? (
+              <Text color={colors.blocker} style={{ marginTop: spacing.sm }}>
+                {error}
+              </Text>
+            ) : null}
+            <Button title='Send code' onPress={sendCode} loading={loading} style={{ marginTop: spacing.lg }} />
+          </View>
+        ) : (
+          <View>
+            <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
+              Code
+            </Text>
+            <TextInput
+              value={code}
+              onChangeText={setCode}
+              placeholder='123456'
+              placeholderTextColor={colors.soft}
+              keyboardType='number-pad'
+              textContentType='oneTimeCode'
+              autoComplete='one-time-code'
+              style={[styles.input, { borderColor: colors.line, color: colors.ink }]}
+            />
+            {error ? (
+              <Text color={colors.blocker} style={{ marginTop: spacing.sm }}>
+                {error}
+              </Text>
+            ) : null}
+            <Button
+              title='Verify and sign in'
+              onPress={verifyCode}
+              loading={loading}
+              style={{ marginTop: spacing.lg }}
+            />
+            <Button
+              title='Use a different email'
+              variant='ghost'
+              onPress={() => {
+                setStage('email')
+                setCode('')
+                setError(null)
+              }}
+              style={{ marginTop: spacing.sm }}
+            />
+          </View>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  )
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  content: {
+    padding: spacing.lg,
+    maxWidth: 420,
+    width: '100%',
+    alignSelf: 'center',
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
+  input: { minHeight: 48, borderWidth: 1, borderRadius: radius.card, paddingHorizontal: spacing.md, fontSize: 16 },
+})

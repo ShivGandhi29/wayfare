@@ -74,7 +74,9 @@ The offline-sync design needs soft deletes (`deleted_at`) so a delete can propag
 
 ## Auth
 
-Email OTP, per the existing plan — no password to store, no password-reset flow to build or secure. `auth.users` is Supabase-managed; `profiles` only adds what the UI displays. This section will grow once phase 1 actually wires up sign-in; nothing else to decide here yet.
+Email OTP, per the existing plan — no password to store, no password-reset flow to build or secure. `auth.users` is Supabase-managed; `profiles` only adds what the UI displays.
+
+One thing phase 1 surfaced by actually building it: Supabase creates the `auth.users` row on sign-up, but nothing creates the matching `profiles` row — and `trips.owner_id` (along with everything else that references a person) points at `profiles`, not `auth.users`. The fix is a client-side `upsert` into `profiles` on every auth state change (`src/lib/profile.ts`), gated by the existing `profile_self` RLS policy rather than a server-side trigger — one less thing living only in SQL, and `ON CONFLICT DO NOTHING` makes it a safe no-op after the first call. A trigger on `auth.users` would also work; this just needed fewer moving parts for what it does.
 
 ## RLS, unchanged
 
