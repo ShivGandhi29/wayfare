@@ -10,6 +10,9 @@ import { useAppTheme } from '@/design/theme'
 import { radius, spacing } from '@/design/tokens'
 import { useAuth } from '@/lib/auth-context'
 import { supabase } from '@/lib/supabase'
+import { timeoutSignal } from '@/lib/timeout-signal'
+
+const QUERY_TIMEOUT_MS = 10000
 
 type TripRow = { id: string; title: string; start_date: string; end_date: string }
 
@@ -28,14 +31,24 @@ export default function Trips() {
 
   const loadTrips = useCallback(async () => {
     setLoading(true)
-    const { data, error: loadError } = await supabase
-      .from('trips')
-      .select('id, title, start_date, end_date')
-      .order('start_date', { ascending: true })
-    if (loadError) {
-      setError(loadError.message)
-    } else {
-      setTrips(data ?? [])
+    setError(null)
+    try {
+      const { data, error: loadError } = await supabase
+        .from('trips')
+        .select('id, title, start_date, end_date')
+        .order('start_date', { ascending: true })
+        .abortSignal(timeoutSignal(QUERY_TIMEOUT_MS))
+      if (loadError) {
+        setError(loadError.message)
+      } else {
+        setTrips(data ?? [])
+      }
+    } catch (e) {
+      setError(
+        e instanceof Error && e.name === 'AbortError'
+          ? 'Timed out reaching Supabase. Check your connection and pull to retry.'
+          : String(e)
+      )
     }
     setLoading(false)
   }, [])
@@ -59,21 +72,29 @@ export default function Trips() {
     const end = new Date(today)
     end.setDate(end.getDate() + 6)
 
-    const { error: insertError } = await supabase.from('trips').insert({
-      id: uuid(),
-      owner_id: session.user.id,
-      created_by: session.user.id,
-      title: trimmed,
-      start_date: toDateOnly(today),
-      end_date: toDateOnly(end),
-    })
-    setCreating(false)
-    if (insertError) {
-      setError(insertError.message)
-      return
+    try {
+      const { error: insertError } = await supabase
+        .from('trips')
+        .insert({
+          id: uuid(),
+          owner_id: session.user.id,
+          created_by: session.user.id,
+          title: trimmed,
+          start_date: toDateOnly(today),
+          end_date: toDateOnly(end),
+        })
+        .abortSignal(timeoutSignal(QUERY_TIMEOUT_MS))
+      if (insertError) {
+        setError(insertError.message)
+        return
+      }
+      setTitle('')
+      loadTrips()
+    } catch (e) {
+      setError(e instanceof Error && e.name === 'AbortError' ? 'Timed out reaching Supabase. Try again.' : String(e))
+    } finally {
+      setCreating(false)
     }
-    setTitle('')
-    loadTrips()
   }
 
   return (

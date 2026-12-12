@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { resolveLocalUrl, supabase } from './supabase'
 
 /**
  * Dev-only, local-stack-only, native-only shortcuts for signing in without
@@ -20,10 +20,11 @@ export function isLocalDevStack() {
 }
 
 function mailpitSearchUrl(email: string) {
-  const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? ''
+  const supabaseUrl = resolveLocalUrl(process.env.EXPO_PUBLIC_SUPABASE_URL ?? '')
   // Mailpit runs as part of the same local stack, on port 54424 instead of
-  // the API's 54421 -- same host either way (127.0.0.1 on web/iOS, 10.0.2.2
-  // on the Android emulator), so swapping the port is all that's needed.
+  // the API's 54421 -- same host either way, so swapping the port is all
+  // that's needed once resolveLocalUrl has already handled the Android
+  // 10.0.2.2 rewrite the exact same way the Supabase client does.
   const mailpitOrigin = supabaseUrl.replace(/:\d+$/, ':54424')
   return `${mailpitOrigin}/api/v1/search?query=${encodeURIComponent('to:' + email)}`
 }
