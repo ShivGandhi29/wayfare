@@ -194,5 +194,5 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.sm },
-  tripRow: { padding: spacing.md, borderWidth: 1, borderRadius: radius.card, gap: 2 },
+  tripRow: { padding: spacing.md, borderWidth: 1, borderRadius: radius.card, gap: spacing.hairline },
 })

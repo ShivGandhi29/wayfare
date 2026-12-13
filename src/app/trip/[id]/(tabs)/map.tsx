@@ -451,12 +451,12 @@ export default function TripMap() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { paddingHorizontal: spacing.md, paddingTop: spacing.lg },
-  titleBlock: { paddingHorizontal: spacing.lg, marginBottom: spacing.sm, gap: 2 },
+  titleBlock: { paddingHorizontal: spacing.lg, marginBottom: spacing.sm, gap: spacing.hairline },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: spacing.tight,
     paddingHorizontal: spacing.sm,
     borderWidth: 1,
     borderRadius: radius.chip,
@@ -474,7 +474,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scaleBar: { position: 'absolute', left: spacing.sm, bottom: spacing.sm, gap: 2 },
+  scaleBar: { position: 'absolute', left: spacing.sm, bottom: spacing.sm, gap: spacing.hairline },
   scaleBarLine: { width: 80, height: 2 },
   sheet: {
     position: 'absolute',

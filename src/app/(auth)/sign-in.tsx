@@ -154,7 +154,7 @@ export default function SignIn() {
             <Text variant='bodySemibold' size='label'>
               Preview mode
             </Text>
-            <Text size='small' color={colors.soft} style={{ marginTop: 2, marginBottom: spacing.sm }}>
+            <Text size='small' color={colors.soft} style={{ marginTop: spacing.hairline, marginBottom: spacing.sm }}>
               Jump straight to the app with a fake, local-only session — no Supabase stack, no network, nothing to start
               first. Every screen works off local SQLite alone; nothing here ever reaches a server, so nothing you
               create in preview will sync anywhere.
@@ -168,7 +168,7 @@ export default function SignIn() {
             <Text variant='bodySemibold' size='label' color={colors.info}>
               Local dev shortcuts
             </Text>
-            <Text size='small' color={colors.soft} style={{ marginTop: 2, marginBottom: spacing.sm }}>
+            <Text size='small' color={colors.soft} style={{ marginTop: spacing.hairline, marginBottom: spacing.sm }}>
               Reads the code straight out of Mailpit — only works against the local Supabase stack on a native build,
               never a build anyone else runs. (Not on web: Mailpit has no CORS headers, so a browser blocks it.)
             </Text>

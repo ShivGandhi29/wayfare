@@ -38,7 +38,7 @@ export function SyncIndicator() {
         alignItems: 'center',
         gap: spacing.xs,
         paddingHorizontal: spacing.sm,
-        paddingVertical: 4,
+        paddingVertical: spacing.xs,
         borderRadius: radius.chip,
         backgroundColor: bg,
       }}

@@ -122,11 +122,11 @@ function SlotSection({
               <Text size='label' color={colors.suggest}>
                 Suggestion
               </Text>
-              <Text size='body' style={{ marginTop: 2 }}>
+              <Text size='body' style={{ marginTop: spacing.hairline }}>
                 {itemLabel(suggestion)}
               </Text>
               {suggestion.rationale ? (
-                <Text size='small' color={colors.soft} style={{ marginTop: 2 }}>
+                <Text size='small' color={colors.soft} style={{ marginTop: spacing.hairline }}>
                   {suggestion.rationale}
                 </Text>
               ) : null}
@@ -455,7 +455,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
     borderLeftWidth: 4,
     paddingLeft: spacing.md,
-    gap: 2,
+    gap: spacing.hairline,
   },
   draftRow: { paddingHorizontal: spacing.lg, marginBottom: spacing.sm, alignItems: 'flex-start' },
   list: { paddingBottom: spacing.xl, gap: spacing.sm },
@@ -486,7 +486,7 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: spacing.tight,
     paddingHorizontal: spacing.sm,
     borderWidth: 1,
     borderRadius: radius.chip,

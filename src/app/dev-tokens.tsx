@@ -182,7 +182,7 @@ const styles = StyleSheet.create({
   content: { padding: spacing.lg, maxWidth: 720, width: '100%', alignSelf: 'center' },
   section: { marginTop: spacing.xl },
   swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-  swatchItem: { width: 84, gap: 2 },
+  swatchItem: { width: 84, gap: spacing.hairline },
   swatch: { width: 56, height: 56, borderRadius: radius.card, borderWidth: 1 },
   themeRow: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.lg, alignSelf: 'flex-start' },
   themePill: {

@@ -321,7 +321,7 @@ export default function Checklist() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { paddingHorizontal: spacing.md, paddingTop: spacing.lg },
-  titleBlock: { paddingHorizontal: spacing.lg, marginBottom: spacing.sm, gap: 2 },
+  titleBlock: { paddingHorizontal: spacing.lg, marginBottom: spacing.sm, gap: spacing.hairline },
   list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
   panel: { marginBottom: spacing.md, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },
   input: {
@@ -336,7 +336,7 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: spacing.tight,
     paddingHorizontal: spacing.sm,
     borderWidth: 1,
     borderRadius: radius.chip,
@@ -351,7 +351,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 2,
+    marginTop: spacing.hairline,
   },
   badge: { paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.chip, alignSelf: 'flex-start' },
 })

@@ -104,7 +104,9 @@ export const type = {
 } as const
 
 export const spacing = {
+  hairline: 2,
   xs: 4,
+  tight: 6,
   sm: 8,
   md: 16,
   lg: 24,

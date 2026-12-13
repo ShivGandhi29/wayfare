@@ -574,7 +574,7 @@ export default function TripOverview() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { paddingHorizontal: spacing.md, paddingTop: spacing.lg },
-  titleBlock: { paddingHorizontal: spacing.lg, gap: 2 },
+  titleBlock: { paddingHorizontal: spacing.lg, gap: spacing.hairline },
   auditRow: { paddingHorizontal: spacing.lg, marginTop: spacing.sm, alignItems: 'flex-start' },
   timelineBlock: { paddingHorizontal: spacing.lg, marginTop: spacing.sm, marginBottom: spacing.md },
   panel: { margin: spacing.lg, marginTop: 0, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },
@@ -600,7 +600,7 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: spacing.tight,
     paddingHorizontal: spacing.sm,
     borderWidth: 1,
     borderRadius: radius.chip,
@@ -613,7 +613,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderLeftWidth: 4,
     borderRadius: radius.card,
-    gap: 2,
+    gap: spacing.hairline,
   },
   dayRowHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 })

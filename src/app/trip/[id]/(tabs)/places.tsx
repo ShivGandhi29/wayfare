@@ -509,7 +509,7 @@ export default function Places() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { paddingHorizontal: spacing.md, paddingTop: spacing.lg },
-  titleBlock: { paddingHorizontal: spacing.lg, marginBottom: spacing.sm, gap: 2 },
+  titleBlock: { paddingHorizontal: spacing.lg, marginBottom: spacing.sm, gap: spacing.hairline },
   list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
   panel: { marginBottom: spacing.md, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },
   search: { marginBottom: spacing.sm },
@@ -525,7 +525,7 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: spacing.tight,
     paddingHorizontal: spacing.sm,
     borderWidth: 1,
     borderRadius: radius.chip,

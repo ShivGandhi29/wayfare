@@ -78,5 +78,5 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: spacing.md, paddingTop: spacing.lg },
   titleBlock: { paddingHorizontal: spacing.lg, marginBottom: spacing.md, gap: 4 },
   list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
-  row: { padding: spacing.md, borderWidth: 1, borderRadius: radius.card, gap: 2 },
+  row: { padding: spacing.md, borderWidth: 1, borderRadius: radius.card, gap: spacing.hairline },
 })
