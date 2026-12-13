@@ -6,7 +6,7 @@
 -- prove a policy switches to `authenticated` with a specific
 -- request.jwt.claims sub first, exactly like a real PostgREST request would.
 begin;
-select plan(19);
+select plan(20);
 
 -- ---------------------------------------------------------------- fixture
 
@@ -30,6 +30,21 @@ select lives_ok(
      values ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111',
              'Test trip', '2027-01-01', '2027-01-05', '11111111-1111-1111-1111-111111111111') $$,
   'owner can create a trip'
+);
+
+-- The offline sync layer never plain-inserts, it upserts (retry-safe): this
+-- is the shape that broke on a brand-new row until trip_read's policy let
+-- the owner in directly -- is_member(id) alone is false here, since
+-- trips_seed_owner hasn't run yet for a trip that doesn't exist until this
+-- statement finishes. A plain insert never exercised this path; only
+-- on conflict do update does, because it needs to SELECT first to check for
+-- a conflict at all.
+select lives_ok(
+  $$ insert into trips (id, owner_id, title, start_date, end_date, created_by)
+     values ('aaaaaaaa-0000-0000-0000-000000000002', '11111111-1111-1111-1111-111111111111',
+             'Upserted trip', '2027-02-01', '2027-02-05', '11111111-1111-1111-1111-111111111111')
+     on conflict (id) do update set title = excluded.title $$,
+  'owner can upsert (insert-or-update) a trip that does not exist yet -- the shape the sync queue actually uses'
 );
 
 select is(

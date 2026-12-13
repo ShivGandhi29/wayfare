@@ -43,3 +43,38 @@ export async function createTrip(input: CreateTripInput): Promise<string> {
   notifyLocalChange()
   return id
 }
+
+/** Thrown when the end date is before the start date -- checked here so the user sees it immediately, not after a round trip to the server's own trip_dates constraint. */
+export class InvalidDateRangeError extends Error {
+  constructor() {
+    super('End date must be on or after the start date.')
+  }
+}
+
+/**
+ * Same local-first shape as createTrip: write the mirror immediately,
+ * queue an 'update' (not another 'insert' -- see src/db/mutation-queue.ts
+ * for why that distinction matters for a partial payload like this one).
+ */
+export async function updateTripDates(input: { tripId: string; startDate: string; endDate: string }): Promise<void> {
+  if (input.endDate < input.startDate) {
+    throw new InvalidDateRangeError()
+  }
+
+  const now = new Date().toISOString()
+  const db = await getDb()
+  await db.runAsync(
+    'UPDATE trips SET start_date = ?, end_date = ?, updated_at = ? WHERE id = ?',
+    input.startDate,
+    input.endDate,
+    now,
+    input.tripId
+  )
+
+  await enqueueMutation('trips', 'update', input.tripId, {
+    start_date: input.startDate,
+    end_date: input.endDate,
+  })
+
+  notifyLocalChange()
+}

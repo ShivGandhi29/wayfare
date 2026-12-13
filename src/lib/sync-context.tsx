@@ -1,12 +1,25 @@
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
+import { clearLocalData } from '@/db/clear'
 import { getDb } from '@/db/database'
 import { flushMutationQueue, getPendingMutationCount } from '@/db/mutation-queue'
 import { onLocalChange } from '@/db/sync-events'
-import { pullDestinations, pullTrips, subscribeDestinationsRealtime, subscribeTripsRealtime } from '@/db/sync'
+import {
+  pullDays,
+  pullDestinations,
+  pullTrips,
+  subscribeDaysRealtime,
+  subscribeDestinationsRealtime,
+  subscribeTripsRealtime,
+} from '@/db/sync'
 
 import { useAuth } from './auth-context'
 import { useIsOnline } from './connectivity'
+import { PREVIEW_USER_ID } from './preview-mode'
+
+/** Whoever the local mirror currently belongs to -- compared against on every identity change so a different account never inherits the previous one's cache. See src/db/clear.ts. */
+const LAST_LOCAL_IDENTITY_KEY = 'wayfare.lastLocalIdentity'
 
 type SyncStatus = 'synced' | 'pending' | 'offline'
 
@@ -23,6 +36,11 @@ export function SyncProvider({ children }: PropsWithChildren) {
   const { session, isPreview } = useAuth()
   const isOnline = useIsOnline()
   const userId = session?.user?.id
+  // Preview mode has its own fixed identity, distinct from any real user
+  // id, so switching into or out of preview is itself an identity change --
+  // the local cache gets cleared the same as switching between two real
+  // accounts would, not silently left showing whichever was cached first.
+  const effectiveUserId = isPreview ? PREVIEW_USER_ID : userId
   const [pendingCount, setPendingCount] = useState(0)
   const [version, setVersion] = useState(0)
 
@@ -42,29 +60,47 @@ export function SyncProvider({ children }: PropsWithChildren) {
     flushMutationQueue().then(refreshPendingCount)
   }, [refreshPendingCount])
 
-  // One-time setup per signed-in session: open the local DB, subscribe to
-  // realtime, then pull everything this user can read -- pullTrips' own
+  // One-time setup per signed-in identity: check whether the local mirror
+  // still belongs to this identity (clearing it first if not -- see
+  // src/db/clear.ts for why), then open the local DB, subscribe to
+  // realtime, and pull everything this user can read. pullTrips' own
   // notifyLocalChange() is what triggers the first flush attempt above,
-  // picking up anything left queued from a previous session.
+  // picking up anything left queued from a previous session under the
+  // *same* identity.
   //
-  // None of this runs in preview mode -- there's no real session for
-  // Supabase to accept and nothing to pull or subscribe to. The local DB
-  // still works fine without it: every query/mutation opens it lazily on
-  // its own (see src/db/database.ts), so screens keep working purely off
-  // whatever's in local SQLite, with zero backend contact.
+  // The identity check runs even in preview mode -- a device going from a
+  // real session into preview, or back out of it, is exactly the kind of
+  // switch that must not leave one identity's cached trips visible to the
+  // other. Only the network half (realtime, pullTrips) skips preview, same
+  // as before: there's no real session for Supabase to accept.
   useEffect(() => {
-    if (!userId || isPreview) return
+    if (!effectiveUserId) return
 
+    let cancelled = false
     const unsubscribeLocal = onLocalChange(onChange)
-    const unsubscribeRealtime = subscribeTripsRealtime()
+    const unsubscribeRealtime = isPreview ? null : subscribeTripsRealtime()
 
-    getDb().then(() => pullTrips())
+    ;(async () => {
+      const lastIdentity = await AsyncStorage.getItem(LAST_LOCAL_IDENTITY_KEY)
+      if (cancelled) return
+
+      if (lastIdentity && lastIdentity !== effectiveUserId) {
+        await clearLocalData()
+        onChange()
+      }
+      await AsyncStorage.setItem(LAST_LOCAL_IDENTITY_KEY, effectiveUserId)
+      if (cancelled || isPreview) return
+
+      await getDb()
+      await pullTrips()
+    })()
 
     return () => {
+      cancelled = true
       unsubscribeLocal()
-      unsubscribeRealtime()
+      unsubscribeRealtime?.()
     }
-  }, [userId, isPreview, onChange])
+  }, [effectiveUserId, isPreview, onChange])
 
   // The other flush trigger: connectivity coming back after a stretch
   // offline. No local-mirror change happens at that moment, so onChange
@@ -108,9 +144,14 @@ export function useTripSync(tripId: string | undefined) {
   useEffect(() => {
     if (!tripId || isPreview) return
 
-    const unsubscribeRealtime = subscribeDestinationsRealtime(tripId)
+    const unsubscribeDestinations = subscribeDestinationsRealtime(tripId)
+    const unsubscribeDays = subscribeDaysRealtime(tripId)
     pullDestinations(tripId)
+    pullDays(tripId)
 
-    return () => unsubscribeRealtime()
+    return () => {
+      unsubscribeDestinations()
+      unsubscribeDays()
+    }
   }, [tripId, isPreview])
 }

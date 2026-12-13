@@ -125,9 +125,12 @@ create table days (
   created_by     uuid not null references profiles,
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now(),
-  deleted_at     timestamptz,
-  unique (trip_id, date)
+  deleted_at     timestamptz
 );
+-- Partial, not a plain unique(trip_id, date): same reasoning as the places
+-- index above -- a soft-deleted day must not permanently block its date
+-- from being used again.
+create unique index on days (trip_id, date) where deleted_at is null;
 
 create table day_items (
   id         uuid primary key,
@@ -265,7 +268,16 @@ alter table ideas           enable row level security;
 alter table flags           enable row level security;
 alter table profiles        enable row level security;
 
-create policy trip_read   on trips for select using (app.is_member(id));
+-- The `or owner_id = auth.uid()` isn't redundant with is_member(id): found
+-- live (Phase 2 test) that the mutation queue's upsert -- insert ... on
+-- conflict (id) do update, for retry safety -- needs this row SELECT-able
+-- to even check for a conflict, and is_member(id) is false for a trip
+-- that's never been inserted, since the owner's own trip_members row only
+-- exists once trips_seed_owner (below) has already fired. Confirmed
+-- directly against Postgres before writing this: plain insert succeeded
+-- where the upsert shape failed, and this specific change (only this --
+-- trip_write needed no change) fixed it.
+create policy trip_read   on trips for select using (app.is_member(id) or owner_id = auth.uid());
 create policy trip_write  on trips for update using (app.can_edit(id));
 create policy trip_insert on trips for insert with check (owner_id = auth.uid());
 create policy trip_delete on trips for delete using (owner_id = auth.uid());
@@ -343,7 +355,10 @@ end $$;
 -- trips row via trip_read, which needs is_member(trip_id) true, which needs
 -- the owner's trip_members row to already exist -- the row this trigger is
 -- trying to create in the first place. The owner could never become their
--- trip's first member without the bypass.
+-- trip's first member without the bypass. (The same bootstrap tension shows
+-- up a second time in trip_read's own policy above, for a different
+-- caller -- the client's own upsert, not this trigger -- fixed the same way:
+-- let the owner in directly rather than only through trip_members.)
 create or replace function app.seed_owner_membership() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -361,6 +376,7 @@ create trigger trips_seed_owner after insert on trips
 -- enforces the same policies as a normal authenticated request), this is
 -- the separate, easy-to-forget step that turns events on for the table at
 -- all. Add every trip-scoped table as its local SQLite mirror gets built
--- (see src/db/sync.ts) -- trips and destinations are wired up so far.
+-- (see src/db/sync.ts) -- trips, destinations and days are wired up so far.
 alter publication supabase_realtime add table trips;
 alter publication supabase_realtime add table destinations;
+alter publication supabase_realtime add table days;

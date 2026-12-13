@@ -1,0 +1,21 @@
+-- Found live, via the Phase 2 airplane-mode test: an offline-created trip
+-- could never flush. The mutation queue upserts (insert ... on conflict (id)
+-- do update) rather than plain-inserts, for retry safety -- but Postgres's
+-- RLS integration for ON CONFLICT DO UPDATE requires the row be SELECT-able
+-- to even check for a conflict, and trip_read's original policy
+-- (app.is_member(id)) is false for a trip that's never been inserted yet:
+-- the owner-membership row only exists once the trips_seed_owner trigger
+-- fires, which only happens *after* a successful insert. Chicken and egg,
+-- for the owner's very first sync of their own trip specifically.
+--
+-- Confirmed empirically before writing this (not just reasoned about):
+-- reproduced the failure directly against this policy, found plain insert
+-- succeeds where upsert doesn't, then confirmed this exact change (and only
+-- this -- trip_write needed no change, since the real conflict-handling
+-- branch never runs when there's no actual conflict) fixes it.
+--
+-- Widening to "or owner_id = auth.uid()" is a pure bug fix, not a security
+-- loosening: the owner could always read their own trip anyway, one way or
+-- another, the instant the seed trigger ran a moment later.
+drop policy trip_read on trips;
+create policy trip_read on trips for select using (app.is_member(id) or owner_id = auth.uid());

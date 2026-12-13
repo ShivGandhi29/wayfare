@@ -64,10 +64,15 @@ let flushing = false
  * there to preserve order -- everything from that row on stays queued for
  * the next trigger: reconnect, app foreground, or the next new mutation.
  *
- * Upsert rather than insert on the way out, deliberately: a row can be
+ * Upsert rather than plain insert for 'insert', deliberately: a row can be
  * replayed more than once if the app dies between the Supabase call
  * succeeding and the local DELETE below running, and upsert makes that
- * safe since every row carries its own client-generated id.
+ * safe since every row carries its own client-generated id. 'update' uses
+ * a real UPDATE instead -- an upsert there would try to INSERT whatever
+ * columns happen to be in the payload, and a partial payload like "just the
+ * two date fields that changed" is missing every other NOT NULL column on
+ * the table, which fails even though the row already exists and only an
+ * UPDATE was ever needed.
  */
 export async function flushMutationQueue(): Promise<void> {
   if (flushing) return
@@ -82,18 +87,14 @@ export async function flushMutationQueue(): Promise<void> {
 
       try {
         const payload = JSON.parse(next.payload)
-        const { error } =
+        const query =
           next.op === 'delete'
-            ? await supabase
-                .from(next.table_name)
-                .delete()
-                .eq('id', next.row_id)
-                .abortSignal(timeoutSignal(FLUSH_TIMEOUT_MS))
-            : await supabase
-                .from(next.table_name)
-                .upsert(payload, { onConflict: 'id' })
-                .abortSignal(timeoutSignal(FLUSH_TIMEOUT_MS))
+            ? supabase.from(next.table_name).delete().eq('id', next.row_id)
+            : next.op === 'update'
+              ? supabase.from(next.table_name).update(payload).eq('id', next.row_id)
+              : supabase.from(next.table_name).upsert(payload, { onConflict: 'id' })
 
+        const { error } = await query.abortSignal(timeoutSignal(FLUSH_TIMEOUT_MS))
         if (error) throw error
       } catch (e) {
         console.warn(

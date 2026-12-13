@@ -12,12 +12,9 @@ import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
 import { radius, spacing } from '@/design/tokens'
 import { useAuth } from '@/lib/auth-context'
+import { toDateOnly } from '@/lib/dates'
 import { supabase } from '@/lib/supabase'
 import { useSync } from '@/lib/sync-context'
-
-function toDateOnly(d: Date) {
-  return d.toISOString().slice(0, 10)
-}
 
 export default function Trips() {
   const { colors } = useAppTheme()
@@ -72,14 +69,16 @@ export default function Trips() {
     end.setDate(end.getDate() + 6)
 
     try {
-      await createLocalTrip({
+      const id = await createLocalTrip({
         title: trimmed,
         startDate: toDateOnly(today),
         endDate: toDateOnly(end),
         ownerId: session.user.id,
       })
       setTitle('')
-      await loadTrips()
+      // Straight into the new trip -- that's where setting real dates and
+      // adding a destination actually happens, not back on this list.
+      router.push({ pathname: '/trip/[id]', params: { id } })
     } catch (e) {
       setError(String(e))
     } finally {

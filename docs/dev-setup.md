@@ -35,12 +35,12 @@ Docker Desktop has to actually be running first — `supabase start` fails outri
 
 Once it's up, these are the pieces you'll actually use:
 
-| What | URL |
-| --- | --- |
-| API (what `.env` should point at) | `http://127.0.0.1:54421` |
-| Studio (browse tables, run SQL by hand) | `http://127.0.0.1:54423` |
-| Inbucket (every email the stack "sends" lands here, including OTP codes) | `http://127.0.0.1:54424` |
-| Postgres, direct | `postgresql://postgres:postgres@127.0.0.1:54422/postgres` |
+| What                                                                     | URL                                                       |
+| ------------------------------------------------------------------------ | --------------------------------------------------------- |
+| API (what `.env` should point at)                                        | `http://127.0.0.1:54421`                                  |
+| Studio (browse tables, run SQL by hand)                                  | `http://127.0.0.1:54423`                                  |
+| Inbucket (every email the stack "sends" lands here, including OTP codes) | `http://127.0.0.1:54424`                                  |
+| Postgres, direct                                                         | `postgresql://postgres:postgres@127.0.0.1:54422/postgres` |
 
 **`.env` has to point here, not at the hosted project.** Check it hasn't drifted:
 
@@ -65,6 +65,10 @@ supabase test db      # runs the pgTAP suite -- should be all green
 ```
 
 Local data loss is fine here: nothing in it is real, and the dev quick-sign-in accounts recreate themselves on first use.
+
+**A second, separate thing to do after a new local migration lands: reload the app, not just let Fast Refresh patch it in.** `src/db/database.ts` opens the on-device SQLite connection once per JS session and caches it in a module-level singleton; the migration check (`PRAGMA user_version`) only runs the first time that's touched. If the app's been running continuously since before a new table existed, Fast Refresh happily hot-swaps the new `schema.ts` code in, but the already-open connection never re-checks it -- the symptom is `no such table: <name>` even though the migration file is completely correct and already applied to Postgres. A full reload (shake → Reload, or just relaunch) resets the JS runtime and fixes it immediately. This is a dev-loop quirk, not a bug worth engineering around: a real app launch always hits this fresh.
+
+**Worth remembering while local and hosted can disagree:** local migrations applying correctly says nothing about whether your _hosted_ Supabase project has them. Nothing pushes there automatically — `supabase db push` (after `supabase link`) or running the SQL by hand in the dashboard are the only ways migrations reach a hosted project, and it's normal for the two to drift during active schema development. Don't assume "`.env` points local and tests pass" means hosted is caught up too.
 
 ### Known issue: `storage` fails its own health check
 
@@ -113,7 +117,9 @@ Once a dev client build is already installed on the emulator, `npx expo start` a
 npx expo run:ios
 ```
 
-Needs Xcode installed with at least one simulator runtime. Not exercised this session (built and tested on Android and web) — same dev-client caveat applies: `expo run:ios` the first time or after a native dependency changes, `expo start` + press `i` otherwise.
+Needs Xcode installed with at least one simulator runtime. Same dev-client caveat applies: `expo run:ios` the first time or after a native dependency changes, `expo start` + press `i` otherwise.
+
+**Known issue, already patched:** on a newer Xcode (this machine has 27.0 / Swift 6.4), the build fails with `cannot find 'axisBehavior' in scope` in `expo-dev-launcher`'s Swift code — it assumes Swift-compiler-version implies a specific SDK API is available, which doesn't hold on every Xcode release. Already fixed via `patch-package` (`patches/expo-dev-launcher+58.1.1.patch`), which reapplies automatically after `npm install` through the `postinstall` script — nothing to do unless `npm install` somehow skips that step, in which case run `npx patch-package` by hand. If a newer `expo-dev-launcher` ships a real fix, this patch (and the `postinstall` hook, if nothing else needs it) can go.
 
 ### Web
 
@@ -123,26 +129,27 @@ npx expo start --web
 
 No dev-client/native-build step needed — `expo-sqlite` runs through WebAssembly on web (`metro.config.js` carries the required Metro config for that), everything else in the app runs the same as native. Airplane-mode testing doesn't really work here though, since a browser tab shares the host machine's network — use a simulator/emulator or a real device for that specific test.
 
+### Real device (phone or tablet, iOS or Android)
+
+This is the one that actually tests airplane mode for real — a simulator sharing the Mac's own network doesn't have a meaningful offline state to toggle. Install the dev client the same way as a simulator (`npx expo run:ios` / `npx expo run:android` with the device connected, or scan the QR code from `npx expo start` if it's already installed), then make sure the device is on the **same Wi-Fi network as the Mac**.
+
+**Already handled, but worth knowing why it works:** a real device has no loopback relationship to the Mac at all — `127.0.0.1` from the phone means the phone itself, so a request to the local Supabase stack at that address doesn't error, it just goes nowhere, silently (this is exactly what a "no code arrived" failure on the dev quick-sign-in buttons looks like). `src/lib/supabase.ts`'s `resolveLocalUrl()` detects a real device (`expo-device`'s `Device.isDevice`) and substitutes the Mac's actual LAN IP, read from `expo-constants`' `Constants.expoConfig.hostUri` — the same host Metro itself is already being reached on, so there's nothing extra to configure. If it still can't connect: confirm the device is actually on the same network (not cellular, not a guest Wi-Fi that isolates clients from each other), and that nothing on the Mac is prompting to block incoming connections to Docker.
+
 ## Signing in once the app is open
 
 Three ways in, pick based on what you're actually testing:
 
-| Method | Needs | Tests the sync layer? |
-| --- | --- | --- |
-| **Preview mode** ("Preview without a server" on the sign-in screen) | Nothing — no stack, no network | No. Screens only, see `PLAN.md`'s Offline and sync section |
-| **Dev quick sign-in** (the `dev-alice`/`dev-bob`/`dev-carol` buttons) | Local stack running, native build (not web — Mailpit has no CORS headers) | Yes |
-| **Real email OTP** | Local stack running (any platform) | Yes |
+| Method                                                                | Needs                                                                     | Tests the sync layer?                                      |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| **Preview mode** ("Preview without a server" on the sign-in screen)   | Nothing — no stack, no network                                            | No. Screens only, see `PLAN.md`'s Offline and sync section |
+| **Dev quick sign-in** (the `dev-alice`/`dev-bob`/`dev-carol` buttons) | Local stack running, native build (not web — Mailpit has no CORS headers) | Yes                                                        |
+| **Real email OTP**                                                    | Local stack running (any platform)                                        | Yes                                                        |
 
 For real email OTP on web or when you want to see the actual email: send the code, then open `http://127.0.0.1:54424` (Inbucket) and read it from there instead of typing an address you can't check.
 
-**Known gotcha:** `supabase/config.toml`'s `[auth.rate_limit]` has `email_sent = 2` per hour, which is unworkably low for actual testing and will fail with "email rate limit exceeded" after a couple of attempts. Bump it for local dev:
+**Fixed:** `supabase/config.toml`'s `[auth.rate_limit]` default of `email_sent = 2` per hour was unworkably low for actual testing, failing with "email rate limit exceeded" after a couple of attempts. It's `100` in the committed config now; if it ever needs raising further, edit it and `supabase stop && supabase start` for it to take effect.
 
-```toml
-[auth.rate_limit]
-email_sent = 100
-```
-
-Then `supabase stop && supabase start` for it to take effect.
+**Fixed, but worth knowing about:** the dev quick-sign-in buttons (and the real "type a code" flow) depend on a 6-digit code actually being in the email -- Supabase's own default magic-link template doesn't include one unless a custom template adds `{{ .Token }}`. This wasn't wired up until this was actually hit; it's now `supabase/templates/magic_link.html`, registered in `config.toml`'s `[auth.email.template.magic_link]`. If "No code arrived" ever comes back after editing that template, check the actual email body (`http://127.0.0.1:54424`, or `GET /api/v1/message/<id>` for the full text, not just the search endpoint's truncated snippet) for the literal phrase `code: ######` before assuming it's a network problem — `src/lib/dev-auth.ts`'s parser looks for that exact text.
 
 ## Where to look next
 

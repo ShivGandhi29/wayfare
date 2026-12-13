@@ -5,7 +5,7 @@ import type { SQLiteDatabase } from 'expo-sqlite'
  * changes shape -- never edit an already-shipped block, PRAGMA user_version
  * tracks which ones a given device has already run.
  */
-const SCHEMA_VERSION = 2
+const SCHEMA_VERSION = 4
 
 export async function migrate(db: SQLiteDatabase) {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version')
@@ -53,6 +53,62 @@ export async function migrate(db: SQLiteDatabase) {
         deleted_at TEXT
       );
       CREATE INDEX IF NOT EXISTS destinations_trip_id ON destinations (trip_id);
+    `)
+  }
+
+  if (version < 3) {
+    await db.execAsync(`
+      -- The UNIQUE(trip_id, date) below turned out not to exempt
+      -- soft-deleted rows, which permanently blocks re-adding a date once
+      -- it's ever been removed -- see v4 below for the fix. Left as
+      -- originally shipped since devices already past v3 don't re-run this.
+      CREATE TABLE IF NOT EXISTS days (
+        id TEXT PRIMARY KEY NOT NULL,
+        trip_id TEXT NOT NULL,
+        destination_id TEXT,
+        date TEXT NOT NULL,
+        headline TEXT,
+        short_label TEXT,
+        tag TEXT,
+        is_day_trip INTEGER NOT NULL DEFAULT 0,
+        notes TEXT,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT,
+        UNIQUE (trip_id, date)
+      );
+      CREATE INDEX IF NOT EXISTS days_trip_id ON days (trip_id);
+    `)
+  }
+
+  if (version < 4) {
+    // SQLite can't drop an inline UNIQUE constraint via ALTER TABLE, so the
+    // table gets recreated without it and a partial unique index takes its
+    // place -- scoped to deleted_at IS NULL, same pattern docs/schema.sql
+    // uses for places. Without that scoping, a day that's ever been removed
+    // (e.g. shrinking the trip's date range past it) keeps its old,
+    // soft-deleted row sitting on that (trip_id, date) slot forever, so the
+    // date can never be re-added -- it fails with a generic "Error
+    // finalizing statement" on web, since expo-sqlite's wasm build doesn't
+    // say which constraint a failure came from.
+    await db.execAsync(`
+      CREATE TABLE days_v4 (
+        id TEXT PRIMARY KEY NOT NULL,
+        trip_id TEXT NOT NULL,
+        destination_id TEXT,
+        date TEXT NOT NULL,
+        headline TEXT,
+        short_label TEXT,
+        tag TEXT,
+        is_day_trip INTEGER NOT NULL DEFAULT 0,
+        notes TEXT,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      );
+      INSERT INTO days_v4 SELECT id, trip_id, destination_id, date, headline, short_label, tag, is_day_trip, notes, updated_at, deleted_at FROM days;
+      DROP TABLE days;
+      ALTER TABLE days_v4 RENAME TO days;
+      CREATE INDEX IF NOT EXISTS days_trip_id ON days (trip_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS days_trip_date_active ON days (trip_id, date) WHERE deleted_at IS NULL;
     `)
   }
 

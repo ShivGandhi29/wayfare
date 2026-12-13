@@ -180,3 +180,94 @@ export function subscribeDestinationsRealtime(tripId: string): () => void {
     supabase.removeChannel(channel)
   }
 }
+
+type RemoteDayRow = {
+  id: string
+  trip_id: string
+  destination_id: string | null
+  date: string
+  headline: string | null
+  short_label: string | null
+  tag: string | null
+  is_day_trip: boolean
+  notes: string | null
+  updated_at: string
+  deleted_at: string | null
+}
+
+async function upsertLocalDay(row: RemoteDayRow) {
+  const db = await getDb()
+  await db.runAsync(
+    `INSERT INTO days (id, trip_id, destination_id, date, headline, short_label, tag, is_day_trip, notes, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       destination_id = excluded.destination_id,
+       date = excluded.date,
+       headline = excluded.headline,
+       short_label = excluded.short_label,
+       tag = excluded.tag,
+       is_day_trip = excluded.is_day_trip,
+       notes = excluded.notes,
+       updated_at = excluded.updated_at,
+       deleted_at = excluded.deleted_at
+     WHERE excluded.updated_at >= days.updated_at`,
+    row.id,
+    row.trip_id,
+    row.destination_id,
+    row.date,
+    row.headline,
+    row.short_label,
+    row.tag,
+    row.is_day_trip ? 1 : 0,
+    row.notes,
+    row.updated_at,
+    row.deleted_at
+  )
+}
+
+async function removeLocalDay(id: string) {
+  const db = await getDb()
+  await db.runAsync('DELETE FROM days WHERE id = ?', id)
+}
+
+/** Scoped to one trip, same reasoning as pullDestinations. */
+export async function pullDays(tripId: string): Promise<void> {
+  const { data, error } = await supabase
+    .from('days')
+    .select('id, trip_id, destination_id, date, headline, short_label, tag, is_day_trip, notes, updated_at, deleted_at')
+    .eq('trip_id', tripId)
+    .abortSignal(timeoutSignal(QUERY_TIMEOUT_MS))
+
+  if (error) {
+    console.warn('pullDays failed:', error.message)
+    return
+  }
+
+  for (const row of data ?? []) {
+    await upsertLocalDay(row)
+  }
+  notifyLocalChange()
+}
+
+/** Same shape as subscribeDestinationsRealtime. */
+export function subscribeDaysRealtime(tripId: string): () => void {
+  const channel = supabase
+    .channel(`days-sync-${tripId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'days', filter: `trip_id=eq.${tripId}` },
+      async (payload) => {
+        if (payload.eventType === 'DELETE') {
+          await removeLocalDay((payload.old as { id: string }).id)
+        } else {
+          await upsertLocalDay(payload.new as RemoteDayRow)
+        }
+        notifyLocalChange()
+      }
+    )
+    .subscribe()
+
+  return () => {
+    supabase.removeChannel(channel)
+  }
+}
