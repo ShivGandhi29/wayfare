@@ -93,34 +93,29 @@ One caveat already worth flagging: Gemini's free tier through AI Studio does not
 
 ### Claude adapter
 
-Defaults, to confirm against the current SDK docs when phase 5 starts:
+Superseded by Phase 5's correction above (raw REST, not `@anthropic-ai/sdk` — that package doesn't support React Native). The real implementation is `src/ai/claude/request.ts` (the shared structured-output call, built for Phase 6's auditTrip) and `src/ai/claude/index.ts`. Wire shapes below were confirmed live against platform.claude.com's current docs when auditTrip was built, not assumed:
 
-```ts
-const client = new Anthropic({
-  apiKey,
-  // Required for direct browser calls on the web build.
-  dangerouslyAllowBrowser: Platform.OS === 'web',
-})
-
-const res = await client.messages.parse({
-  model: 'claude-opus-5',
-  max_tokens: 16000,
-  thinking: { type: 'adaptive' },
-  output_config: { effort: 'high', format: /* JSON schema for the capability */ },
-  betas: ['server-side-fallback-2026-07-01'],
-  fallbacks: 'default',
-  system: [
-    { type: 'text', text: SYSTEM_PROMPTS.auditTrip },
-    { type: 'text', text: serializeTrip(ctx), cache_control: { type: 'ephemeral' } },
+```json
+{
+  "model": "claude-opus-5-5",
+  "max_tokens": 8000,
+  "thinking": { "type": "adaptive" },
+  "output_config": { "effort": "medium", "format": { "type": "json_schema", "schema": { "...": "..." } } },
+  "fallbacks": "default",
+  "system": [
+    { "type": "text", "text": "SYSTEM_PROMPTS.auditTrip" },
+    { "type": "text", "text": "serializeTrip(ctx)", "cache_control": { "type": "ephemeral" } }
   ],
-  messages: [{ role: 'user', content: question }],
-})
+  "messages": [{ "role": "user", "content": "..." }],
+  "tools": [{ "type": "web_search_20260318", "name": "web_search", "allowed_callers": ["direct"] }]
+}
 ```
+Headers: `x-api-key`, `anthropic-version: 2026-10-21`, `anthropic-beta: server-side-fallback-2026-07-01`, plus `anthropic-dangerous-direct-browser-access: true` on web only (CORS).
 
 Notes on each piece:
 
-- **Model.** `claude-opus-5` by default. Expose a setting, because the user is paying. Do not quietly downgrade on their behalf
-- **Thinking.** Adaptive. Opus 5 runs it by default; set it anyway so the intent is in the code
+- **Model.** `claude-opus-5-5` (Opus 5.5, the current default per Anthropic's own guidance — cheaper and newer than the `claude-opus-5` this doc originally named). Expose a setting, because the user is paying. Do not quietly downgrade on their behalf
+- **Thinking.** Adaptive. Opus 5.5 runs it by default; set it anyway so the intent is in the code
 - **Structured outputs.** Every capability that writes to the database gets a JSON schema, and the parsed result is validated against the matching Zod schema before it reaches the queue. A schema mismatch is an error the user sees, not a half-written row
 - **Refusal fallbacks.** On by default per Anthropic's guidance for Opus 5. Handle `stop_reason === 'refusal'` before reading content
 - **Caching.** The serialized trip sits behind a cache breakpoint, with the volatile question after it. The serializer has to be byte-stable: sorted keys, no timestamps, no run IDs. Verify with `usage.cache_read_input_tokens` on the second call. If it reads zero, something in the prefix is moving

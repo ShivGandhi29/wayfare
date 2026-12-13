@@ -377,7 +377,7 @@ create trigger trips_seed_owner after insert on trips
 -- the separate, easy-to-forget step that turns events on for the table at
 -- all. Add every trip-scoped table as its local SQLite mirror gets built
 -- (see src/db/sync.ts) -- trips, destinations, days, day_items, places,
--- checklist_items, bookings and ideas are wired up so far.
+-- checklist_items, bookings, ideas and flags are wired up so far.
 alter publication supabase_realtime add table trips;
 alter publication supabase_realtime add table destinations;
 alter publication supabase_realtime add table days;
@@ -386,3 +386,4 @@ alter publication supabase_realtime add table places;
 alter publication supabase_realtime add table checklist_items;
 alter publication supabase_realtime add table bookings;
 alter publication supabase_realtime add table ideas;
+alter publication supabase_realtime add table flags;

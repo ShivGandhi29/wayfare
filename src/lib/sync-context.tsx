@@ -11,6 +11,7 @@ import {
   pullDayItems,
   pullDays,
   pullDestinations,
+  pullFlags,
   pullIdeas,
   pullPlaces,
   pullTrips,
@@ -19,6 +20,7 @@ import {
   subscribeDayItemsRealtime,
   subscribeDaysRealtime,
   subscribeDestinationsRealtime,
+  subscribeFlagsRealtime,
   subscribeIdeasRealtime,
   subscribePlacesRealtime,
   subscribeTripsRealtime,
@@ -170,6 +172,7 @@ function acquireTripRealtime(tripId: string): () => void {
     const unsubscribeChecklistItems = subscribeChecklistItemsRealtime(tripId)
     const unsubscribeBookings = subscribeBookingsRealtime(tripId)
     const unsubscribeIdeas = subscribeIdeasRealtime(tripId)
+    const unsubscribeFlags = subscribeFlagsRealtime(tripId)
     tripRealtimeSubscriptions.set(tripId, {
       refCount: 1,
       unsubscribe: () => {
@@ -180,6 +183,7 @@ function acquireTripRealtime(tripId: string): () => void {
         unsubscribeChecklistItems()
         unsubscribeBookings()
         unsubscribeIdeas()
+        unsubscribeFlags()
       },
     })
   }
@@ -226,6 +230,7 @@ export function useTripSync(tripId: string | undefined) {
     pullChecklistItems(tripId)
     pullBookings(tripId)
     pullIdeas(tripId)
+    pullFlags(tripId)
 
     return release
   }, [tripId, isPreview])

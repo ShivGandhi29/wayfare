@@ -3,12 +3,17 @@ import { FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useFocusEffect, useGlobalSearchParams } from 'expo-router'
 
+import { CapabilityError } from '@/ai/capability-error'
+import { useAiProvider } from '@/ai/registry'
 import { applyDaySync, type DaySyncPlan, hasDayContent, planDaySync, updateDayDestination } from '@/db/mutations/days'
 import { createDestination } from '@/db/mutations/destinations'
+import { createFlag } from '@/db/mutations/flags'
 import { createIdea, deleteIdea } from '@/db/mutations/ideas'
 import { InvalidDateRangeError, updateTripDates } from '@/db/mutations/trips'
 import { getDays, type LocalDayRow } from '@/db/queries/days'
+import { getSuggestedDayItems } from '@/db/queries/day-items'
 import { getDestinations, type LocalDestinationRow } from '@/db/queries/destinations'
+import { getOpenFlags } from '@/db/queries/flags'
 import { getIdeas, type LocalIdeaRow } from '@/db/queries/ideas'
 import { getPlaces, type LocalPlaceRow } from '@/db/queries/places'
 import { getTrip, type LocalTripRow } from '@/db/queries/trips'
@@ -28,6 +33,7 @@ export default function TripOverview() {
   const { colors } = useAppTheme()
   const { session } = useAuth()
   const { version } = useSync()
+  const { provider } = useAiProvider()
   useTripSync(id)
 
   const [trip, setTrip] = useState<LocalTripRow | null>(null)
@@ -35,6 +41,10 @@ export default function TripOverview() {
   const [days, setDays] = useState<LocalDayRow[]>([])
   const [ideas, setIdeas] = useState<LocalIdeaRow[]>([])
   const [places, setPlaces] = useState<LocalPlaceRow[]>([])
+  const [reviewCount, setReviewCount] = useState(0)
+
+  const [auditing, setAuditing] = useState(false)
+  const [auditError, setAuditError] = useState<string | null>(null)
 
   const [datesError, setDatesError] = useState<string | null>(null)
   const [pendingDateChange, setPendingDateChange] = useState<{
@@ -78,6 +88,8 @@ export default function TripOverview() {
         setDestinations(await getDestinations(id))
         setIdeas(await getIdeas(id))
         setPlaces(await getPlaces(id))
+        const [openFlags, suggestedItems] = await Promise.all([getOpenFlags(id), getSuggestedDayItems(id)])
+        setReviewCount(openFlags.length + suggestedItems.length)
 
         let fetchedDays = await getDays(id)
         // Keeps the day list in sync with the trip's own date range on
@@ -226,6 +238,29 @@ export default function TripOverview() {
     }
   }
 
+  /** Runs Phase 6's first real capability -- see docs/ai-layer.md's "nothing writes directly" rule: this only ever inserts into flags, never edits the trip itself. */
+  async function checkTrip() {
+    if (!id) return
+    setAuditError(null)
+    setAuditing(true)
+    try {
+      const flags = await provider.auditTrip({ tripId: id })
+      for (const flag of flags) {
+        await createFlag(id, flag)
+      }
+      await load()
+      router.push({ pathname: '/trip/[id]/review', params: { id } })
+    } catch (e) {
+      if (e instanceof CapabilityError) {
+        setAuditError(e.message)
+      } else {
+        setAuditError('Could not check this trip. Try again in a moment.')
+      }
+    } finally {
+      setAuditing(false)
+    }
+  }
+
   // Only the days that actually have something on them are worth calling
   // out in the confirmation panel -- an empty day being dropped from a
   // shrinking range is the expected, silent case, and listing it alongside
@@ -251,6 +286,18 @@ export default function TripOverview() {
               >
                 ← Trips
               </Text>
+              {reviewCount > 0 ? (
+                <Text
+                  variant='bodyMedium'
+                  size='label'
+                  color={colors.suggest}
+                  accessibilityLabel={`Review, ${reviewCount} item${reviewCount === 1 ? '' : 's'} need attention`}
+                  onPress={() => router.push({ pathname: '/trip/[id]/review', params: { id } })}
+                  style={{ padding: spacing.sm }}
+                >
+                  Review · {reviewCount}
+                </Text>
+              ) : null}
             </View>
 
             <View style={styles.titleBlock}>
@@ -258,6 +305,17 @@ export default function TripOverview() {
                 {trip?.title ?? ' '}
               </Text>
             </View>
+
+            {provider.available && provider.supports('auditTrip') ? (
+              <View style={styles.auditRow}>
+                <Button title='Check my trip' variant='ghost' onPress={checkTrip} loading={auditing} />
+                {auditError ? (
+                  <Text color={colors.blocker} size='small' style={{ marginTop: spacing.xs }}>
+                    {auditError}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
 
             {days.length > 0 ? (
               <View style={styles.timelineBlock}>
@@ -517,6 +575,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { paddingHorizontal: spacing.md, paddingTop: spacing.lg },
   titleBlock: { paddingHorizontal: spacing.lg, gap: 2 },
+  auditRow: { paddingHorizontal: spacing.lg, marginTop: spacing.sm, alignItems: 'flex-start' },
   timelineBlock: { paddingHorizontal: spacing.lg, marginTop: spacing.sm, marginBottom: spacing.md },
   panel: { margin: spacing.lg, marginTop: 0, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },
   row: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },

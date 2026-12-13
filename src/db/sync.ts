@@ -781,3 +781,103 @@ export function subscribeBookingsRealtime(tripId: string): () => void {
     supabase.removeChannel(channel)
   }
 }
+
+type RemoteFlagRow = {
+  id: string
+  trip_id: string
+  subject_type: string
+  subject_id: string | null
+  severity: string
+  title: string
+  body: string
+  origin: string
+  resolved_at: string | null
+  resolved_by: string | null
+  dismissed_at: string | null
+  updated_at: string
+  deleted_at: string | null
+}
+
+/** Same last-write-wins shape as upsertLocalPlace. */
+async function upsertLocalFlag(row: RemoteFlagRow) {
+  const db = await getDb()
+  await db.runAsync(
+    `INSERT INTO flags (id, trip_id, subject_type, subject_id, severity, title, body, origin, resolved_at, resolved_by, dismissed_at, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       subject_type = excluded.subject_type,
+       subject_id = excluded.subject_id,
+       severity = excluded.severity,
+       title = excluded.title,
+       body = excluded.body,
+       origin = excluded.origin,
+       resolved_at = excluded.resolved_at,
+       resolved_by = excluded.resolved_by,
+       dismissed_at = excluded.dismissed_at,
+       updated_at = excluded.updated_at,
+       deleted_at = excluded.deleted_at
+     WHERE excluded.updated_at >= flags.updated_at`,
+    row.id,
+    row.trip_id,
+    row.subject_type,
+    row.subject_id,
+    row.severity,
+    row.title,
+    row.body,
+    row.origin,
+    row.resolved_at,
+    row.resolved_by,
+    row.dismissed_at,
+    row.updated_at,
+    row.deleted_at
+  )
+}
+
+async function removeLocalFlag(id: string) {
+  const db = await getDb()
+  await db.runAsync('DELETE FROM flags WHERE id = ?', id)
+}
+
+/** Scoped to one trip, same reasoning as pullPlaces. */
+export async function pullFlags(tripId: string): Promise<void> {
+  const { data, error } = await supabase
+    .from('flags')
+    .select(
+      'id, trip_id, subject_type, subject_id, severity, title, body, origin, resolved_at, resolved_by, dismissed_at, updated_at, deleted_at'
+    )
+    .eq('trip_id', tripId)
+    .abortSignal(timeoutSignal(QUERY_TIMEOUT_MS))
+
+  if (error) {
+    console.warn('pullFlags failed:', error.message)
+    return
+  }
+
+  for (const row of data ?? []) {
+    await upsertLocalFlag(row)
+  }
+  notifyLocalChange()
+}
+
+/** Same shape as subscribePlacesRealtime. */
+export function subscribeFlagsRealtime(tripId: string): () => void {
+  const channel = supabase
+    .channel(`flags-sync-${tripId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'flags', filter: `trip_id=eq.${tripId}` },
+      async (payload) => {
+        if (payload.eventType === 'DELETE') {
+          await removeLocalFlag((payload.old as { id: string }).id)
+        } else {
+          await upsertLocalFlag(payload.new as RemoteFlagRow)
+        }
+        notifyLocalChange()
+      }
+    )
+    .subscribe()
+
+  return () => {
+    supabase.removeChannel(channel)
+  }
+}

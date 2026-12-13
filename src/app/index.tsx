@@ -98,6 +98,15 @@ export default function Trips() {
             variant='bodyMedium'
             size='label'
             color={colors.soft}
+            onPress={() => router.push('/settings')}
+            style={{ padding: spacing.sm }}
+          >
+            Settings
+          </Text>
+          <Text
+            variant='bodyMedium'
+            size='label'
+            color={colors.soft}
             onPress={() => (isPreview ? exitPreviewMode() : supabase.auth.signOut())}
             style={{ padding: spacing.sm }}
           >

@@ -236,5 +236,44 @@ export async function migrate(db: SQLiteDatabase) {
       deleted_at TEXT
     );
     CREATE INDEX IF NOT EXISTS ideas_trip_id ON ideas (trip_id);
+
+    -- Problems an AI capability found, reviewed in trip/[id]/review.tsx.
+    -- Nothing produces rows here yet (that starts in Phase 6's auditTrip) --
+    -- this table exists now so the review screen has something real to
+    -- read from day one. No created_by/created_at, same reasoning as the
+    -- other unconditional tables above.
+    CREATE TABLE IF NOT EXISTS flags (
+      id TEXT PRIMARY KEY NOT NULL,
+      trip_id TEXT NOT NULL,
+      subject_type TEXT NOT NULL,
+      subject_id TEXT,
+      severity TEXT NOT NULL DEFAULT 'warn',
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      origin TEXT NOT NULL DEFAULT 'ai',
+      resolved_at TEXT,
+      resolved_by TEXT,
+      dismissed_at TEXT,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS flags_trip_id ON flags (trip_id);
+
+    -- Device-local only: no pull, no realtime subscription, no row ever
+    -- enqueued for Supabase. docs/ai-layer.md is explicit that nothing
+    -- AI-related is stored server-side, usage included -- this table is
+    -- how Settings' usage screen shows a running total without that.
+    CREATE TABLE IF NOT EXISTS ai_usage_log (
+      id TEXT PRIMARY KEY NOT NULL,
+      provider TEXT NOT NULL,
+      capability TEXT NOT NULL,
+      model TEXT NOT NULL,
+      input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
+      estimated_cost_usd REAL NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'ok',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS ai_usage_log_created_at ON ai_usage_log (created_at);
   `)
 }

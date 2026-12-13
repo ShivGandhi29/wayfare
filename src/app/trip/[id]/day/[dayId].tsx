@@ -3,7 +3,15 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 
-import { createDayItem, deleteDayItem } from '@/db/mutations/day-items'
+import { CapabilityError } from '@/ai/capability-error'
+import { useAiProvider } from '@/ai/registry'
+import {
+  acceptSuggestion,
+  createDayItem,
+  createSuggestedDayItem,
+  deleteDayItem,
+  dismissSuggestion,
+} from '@/db/mutations/day-items'
 import { createPlace } from '@/db/mutations/places'
 import { type DaySlot, getDayItems, type LocalDayItemRow } from '@/db/queries/day-items'
 import { getDays, type LocalDayRow } from '@/db/queries/days'
@@ -45,6 +53,7 @@ type PickablePlace = LocalPlaceRow & { accent: string }
 type SlotSectionProps = {
   label: string
   items: LocalDayItemRow[]
+  suggestions: LocalDayItemRow[]
   itemLabel: (item: LocalDayItemRow) => string
   availablePlaces: PickablePlace[]
   draft: string
@@ -54,6 +63,8 @@ type SlotSectionProps = {
   onAddPlace: (placeId: string) => void
   onAddAsPlace: (() => void) | null
   onRemove: (itemId: string) => void
+  onAcceptSuggestion: (itemId: string) => void
+  onDismissSuggestion: (itemId: string) => void
 }
 
 /**
@@ -65,6 +76,7 @@ type SlotSectionProps = {
 function SlotSection({
   label,
   items,
+  suggestions,
   itemLabel,
   availablePlaces,
   draft,
@@ -74,6 +86,8 @@ function SlotSection({
   onAddPlace,
   onAddAsPlace,
   onRemove,
+  onAcceptSuggestion,
+  onDismissSuggestion,
 }: SlotSectionProps) {
   const { colors } = useAppTheme()
 
@@ -96,6 +110,30 @@ function SlotSection({
                 onPress={() => onRemove(item.id)}
                 accessibilityLabel={`Remove "${itemLabel(item)}" from ${label}`}
               />
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      {suggestions.length > 0 ? (
+        <View style={{ gap: spacing.xs, marginBottom: spacing.sm }}>
+          {suggestions.map((suggestion) => (
+            <View key={suggestion.id} style={[styles.suggestionCard, { borderColor: colors.suggest, backgroundColor: colors.suggestBg }]}>
+              <Text size='label' color={colors.suggest}>
+                Suggestion
+              </Text>
+              <Text size='body' style={{ marginTop: 2 }}>
+                {itemLabel(suggestion)}
+              </Text>
+              {suggestion.rationale ? (
+                <Text size='small' color={colors.soft} style={{ marginTop: 2 }}>
+                  {suggestion.rationale}
+                </Text>
+              ) : null}
+              <View style={styles.row}>
+                <Button title='Accept' onPress={() => onAcceptSuggestion(suggestion.id)} />
+                <Button title='Dismiss' variant='ghost' onPress={() => onDismissSuggestion(suggestion.id)} />
+              </View>
             </View>
           ))}
         </View>
@@ -167,6 +205,8 @@ export default function DayDetail() {
   })
   const [addingSlot, setAddingSlot] = useState<DaySlot | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [drafting, setDrafting] = useState(false)
+  const { provider } = useAiProvider()
 
   const load = useCallback(async () => {
     if (!id || !dayId) return
@@ -192,7 +232,11 @@ export default function DayDetail() {
   )
 
   function itemsFor(slot: DaySlot) {
-    return items.filter((item) => item.slot === slot)
+    return items.filter((item) => item.slot === slot && item.kind === 'plan')
+  }
+
+  function suggestionsFor(slot: DaySlot) {
+    return items.filter((item) => item.slot === slot && item.kind === 'suggestion')
   }
 
   const placesById = new Map(places.map((p) => [p.id, p]))
@@ -286,10 +330,56 @@ export default function DayDetail() {
     }
   }
 
+  async function handleAcceptSuggestion(itemId: string) {
+    if (!session?.user) return
+    setError(null)
+    try {
+      await acceptSuggestion(itemId, session.user.id)
+      await load()
+    } catch (e) {
+      setError(String(e))
+    }
+  }
+
+  async function handleDismissSuggestion(itemId: string) {
+    setError(null)
+    try {
+      await dismissSuggestion(itemId)
+      await load()
+    } catch (e) {
+      setError(String(e))
+    }
+  }
+
+  async function draftThisDay() {
+    if (!id || !dayId) return
+    setError(null)
+    setDrafting(true)
+    try {
+      const suggestions = await provider.draftDay({ tripId: id, dayId })
+      for (const suggestion of suggestions) {
+        await createSuggestedDayItem({
+          tripId: id,
+          dayId,
+          slot: suggestion.slot,
+          placeId: suggestion.placeId,
+          text: suggestion.text,
+          rationale: suggestion.rationale,
+        })
+      }
+      await load()
+    } catch (e) {
+      setError(e instanceof CapabilityError ? e.message : 'Could not draft this day. Try again in a moment.')
+    } finally {
+      setDrafting(false)
+    }
+  }
+
   function slotProps(slot: DaySlot, label: string): SlotSectionProps {
     return {
       label,
       items: itemsFor(slot),
+      suggestions: suggestionsFor(slot),
       itemLabel,
       availablePlaces: availablePlacesFor(slot),
       draft: drafts[slot],
@@ -299,6 +389,8 @@ export default function DayDetail() {
       onAddPlace: (placeId) => addPlaceItem(slot, placeId),
       onAddAsPlace: day?.destination_id ? () => addDraftAsPlace(slot) : null,
       onRemove: removeItem,
+      onAcceptSuggestion: handleAcceptSuggestion,
+      onDismissSuggestion: handleDismissSuggestion,
     }
   }
 
@@ -327,6 +419,12 @@ export default function DayDetail() {
             </Text>
           ) : null}
         </View>
+
+        {provider.available && provider.supports('draftDay') ? (
+          <View style={styles.draftRow}>
+            <Button title='Draft this day' variant='ghost' onPress={draftThisDay} loading={drafting} />
+          </View>
+        ) : null}
 
         {error ? (
           <Text color={colors.blocker} size='small' style={{ marginHorizontal: spacing.lg }}>
@@ -359,6 +457,7 @@ const styles = StyleSheet.create({
     paddingLeft: spacing.md,
     gap: 2,
   },
+  draftRow: { paddingHorizontal: spacing.lg, marginBottom: spacing.sm, alignItems: 'flex-start' },
   list: { paddingBottom: spacing.xl, gap: spacing.sm },
   panel: {
     marginHorizontal: spacing.lg,
@@ -394,6 +493,7 @@ const styles = StyleSheet.create({
     minHeight: minTouchTarget,
   },
   chipDot: { width: 8, height: 8, borderRadius: 4 },
+  suggestionCard: { padding: spacing.sm, borderWidth: 1, borderRadius: radius.card },
   sectionDivider: {
     marginHorizontal: spacing.lg,
     marginVertical: spacing.sm,

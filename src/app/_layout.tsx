@@ -62,6 +62,9 @@ function RootNavigator() {
       <Stack.Protected guard={!!session}>
         <Stack.Screen name='index' />
         <Stack.Screen name='trip/[id]' />
+        <Stack.Screen name='settings/index' />
+        <Stack.Screen name='settings/provider' />
+        <Stack.Screen name='settings/usage' />
       </Stack.Protected>
       <Stack.Protected guard={!session}>
         <Stack.Screen name='(auth)/sign-in' />
