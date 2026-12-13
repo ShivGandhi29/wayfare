@@ -314,9 +314,21 @@ export default function TripOverview() {
             <View
               style={[styles.dayRow, { borderColor: colors.line, borderLeftColor: destination?.accent ?? colors.line }]}
             >
-              <Text variant='bodySemibold' size='body'>
-                {item.date}
-              </Text>
+              {/* A button can't contain another button -- on web, accessibilityRole='button'
+                  renders a real <button> tag, and the destination chips below are buttons
+                  of their own, so the open-day tap target has to be a sibling of the chip
+                  row rather than its ancestor. */}
+              <Pressable
+                accessibilityRole='button'
+                accessibilityLabel={`Open ${item.date}`}
+                onPress={() => router.push(`/trip/${id}/day/${item.id}`)}
+                style={[styles.dayRowHeader, { minHeight: minTouchTarget }]}
+              >
+                <Text variant='bodySemibold' size='body'>
+                  {item.date}
+                </Text>
+                <Text color={colors.soft}>›</Text>
+              </Pressable>
               {destinations.length > 0 ? (
                 <View style={[styles.chipRow, { marginTop: spacing.xs }]}>
                   {destinations.map((d) => {
@@ -389,4 +401,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     gap: 2,
   },
+  dayRowHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 })

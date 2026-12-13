@@ -5,7 +5,7 @@ import { getDb } from './database'
  * the same day it gets a schema.ts block, or clearLocalData() below quietly
  * stops being complete the moment a new table joins.
  */
-const TRIP_SCOPED_TABLES = ['trips', 'destinations', 'days']
+const TRIP_SCOPED_TABLES = ['trips', 'destinations', 'days', 'day_items']
 
 /**
  * Wipes every trip-scoped local table plus the mutation queue. The local

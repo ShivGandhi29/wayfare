@@ -6,9 +6,11 @@ import { getDb } from '@/db/database'
 import { flushMutationQueue, getPendingMutationCount } from '@/db/mutation-queue'
 import { onLocalChange } from '@/db/sync-events'
 import {
+  pullDayItems,
   pullDays,
   pullDestinations,
   pullTrips,
+  subscribeDayItemsRealtime,
   subscribeDaysRealtime,
   subscribeDestinationsRealtime,
   subscribeTripsRealtime,
@@ -129,6 +131,57 @@ export function useSync() {
   return ctx
 }
 
+type TripRealtimeSubscription = {
+  refCount: number
+  unsubscribe: () => void
+}
+
+/**
+ * Keyed by tripId, shared across every mounted screen scoped to that trip.
+ * Supabase's realtime client throws ("cannot add `postgres_changes`
+ * callbacks ... after `subscribe()`") if a second channel is opened under
+ * the same topic name while the first is still subscribed -- and more than
+ * one trip-scoped screen for the same trip (e.g. the trip overview and a
+ * day detail screen) can easily be mounted at once, since Expo Router's
+ * stack navigator keeps earlier screens mounted underneath newer ones
+ * rather than tearing them down. Refcounting means the real subscribe only
+ * happens once per tripId no matter how many screens call useTripSync for
+ * it, and it only tears down once the last of them unmounts.
+ */
+const tripRealtimeSubscriptions = new Map<string, TripRealtimeSubscription>()
+
+function acquireTripRealtime(tripId: string): () => void {
+  const existing = tripRealtimeSubscriptions.get(tripId)
+  if (existing) {
+    existing.refCount += 1
+  } else {
+    const unsubscribeDestinations = subscribeDestinationsRealtime(tripId)
+    const unsubscribeDays = subscribeDaysRealtime(tripId)
+    const unsubscribeDayItems = subscribeDayItemsRealtime(tripId)
+    tripRealtimeSubscriptions.set(tripId, {
+      refCount: 1,
+      unsubscribe: () => {
+        unsubscribeDestinations()
+        unsubscribeDays()
+        unsubscribeDayItems()
+      },
+    })
+  }
+
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    const sub = tripRealtimeSubscriptions.get(tripId)
+    if (!sub) return
+    sub.refCount -= 1
+    if (sub.refCount <= 0) {
+      sub.unsubscribe()
+      tripRealtimeSubscriptions.delete(tripId)
+    }
+  }
+}
+
 /**
  * The trip-scoped counterpart to SyncProvider's own trips-wide setup.
  * `trips` syncs for the whole signed-in session because the trips list
@@ -137,6 +190,11 @@ export function useSync() {
  * subscribed here instead, torn down on unmount. Local writes and the
  * pending-count/status indicator stay global either way -- notifyLocalChange
  * is one shared bus regardless of which table changed.
+ *
+ * Pulls run on every mount regardless of the realtime refcount above --
+ * they're one-shot reads with no shared resource to collide over, so
+ * there's no harm (and some benefit, fresher data) in a second trip-scoped
+ * screen re-pulling the same trip.
  */
 export function useTripSync(tripId: string | undefined) {
   const { isPreview } = useAuth()
@@ -144,14 +202,11 @@ export function useTripSync(tripId: string | undefined) {
   useEffect(() => {
     if (!tripId || isPreview) return
 
-    const unsubscribeDestinations = subscribeDestinationsRealtime(tripId)
-    const unsubscribeDays = subscribeDaysRealtime(tripId)
+    const release = acquireTripRealtime(tripId)
     pullDestinations(tripId)
     pullDays(tripId)
+    pullDayItems(tripId)
 
-    return () => {
-      unsubscribeDestinations()
-      unsubscribeDays()
-    }
+    return release
   }, [tripId, isPreview])
 }

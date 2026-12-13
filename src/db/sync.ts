@@ -197,6 +197,24 @@ type RemoteDayRow = {
 
 async function upsertLocalDay(row: RemoteDayRow) {
   const db = await getDb()
+
+  // A day created locally (e.g. the trip screen's own "ensure a day exists
+  // for every date in range" sync) can land under a different id than the
+  // one Supabase already has for that date, if it ran before this pull/
+  // realtime apply caught up. ON CONFLICT(id) below can't catch that --
+  // it's a different id tripping the *other* unique constraint, the
+  // partial UNIQUE(trip_id, date) one -- and would otherwise throw an
+  // uncaught violation straight out of this function. The incoming remote
+  // row is authoritative (it's already landed in Postgres), so clear any
+  // local-only impostor for the same date out of the way first rather than
+  // letting the two collide.
+  await db.runAsync(
+    'DELETE FROM days WHERE trip_id = ? AND date = ? AND id != ? AND deleted_at IS NULL',
+    row.trip_id,
+    row.date,
+    row.id
+  )
+
   await db.runAsync(
     `INSERT INTO days (id, trip_id, destination_id, date, headline, short_label, tag, is_day_trip, notes, updated_at, deleted_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -261,6 +279,108 @@ export function subscribeDaysRealtime(tripId: string): () => void {
           await removeLocalDay((payload.old as { id: string }).id)
         } else {
           await upsertLocalDay(payload.new as RemoteDayRow)
+        }
+        notifyLocalChange()
+      }
+    )
+    .subscribe()
+
+  return () => {
+    supabase.removeChannel(channel)
+  }
+}
+
+type RemoteDayItemRow = {
+  id: string
+  trip_id: string
+  day_id: string
+  slot: string
+  place_id: string | null
+  text: string | null
+  kind: string
+  origin: string
+  rationale: string | null
+  sort: string
+  accepted_at: string | null
+  accepted_by: string | null
+  updated_at: string
+  deleted_at: string | null
+}
+
+async function upsertLocalDayItem(row: RemoteDayItemRow) {
+  const db = await getDb()
+  await db.runAsync(
+    `INSERT INTO day_items (id, trip_id, day_id, slot, place_id, text, kind, origin, rationale, sort, accepted_at, accepted_by, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       day_id = excluded.day_id,
+       slot = excluded.slot,
+       place_id = excluded.place_id,
+       text = excluded.text,
+       kind = excluded.kind,
+       origin = excluded.origin,
+       rationale = excluded.rationale,
+       sort = excluded.sort,
+       accepted_at = excluded.accepted_at,
+       accepted_by = excluded.accepted_by,
+       updated_at = excluded.updated_at,
+       deleted_at = excluded.deleted_at
+     WHERE excluded.updated_at >= day_items.updated_at`,
+    row.id,
+    row.trip_id,
+    row.day_id,
+    row.slot,
+    row.place_id,
+    row.text,
+    row.kind,
+    row.origin,
+    row.rationale,
+    row.sort,
+    row.accepted_at,
+    row.accepted_by,
+    row.updated_at,
+    row.deleted_at
+  )
+}
+
+async function removeLocalDayItem(id: string) {
+  const db = await getDb()
+  await db.runAsync('DELETE FROM day_items WHERE id = ?', id)
+}
+
+/** Scoped to one trip, same reasoning as pullDays. */
+export async function pullDayItems(tripId: string): Promise<void> {
+  const { data, error } = await supabase
+    .from('day_items')
+    .select(
+      'id, trip_id, day_id, slot, place_id, text, kind, origin, rationale, sort, accepted_at, accepted_by, updated_at, deleted_at'
+    )
+    .eq('trip_id', tripId)
+    .abortSignal(timeoutSignal(QUERY_TIMEOUT_MS))
+
+  if (error) {
+    console.warn('pullDayItems failed:', error.message)
+    return
+  }
+
+  for (const row of data ?? []) {
+    await upsertLocalDayItem(row)
+  }
+  notifyLocalChange()
+}
+
+/** Same shape as subscribeDaysRealtime. */
+export function subscribeDayItemsRealtime(tripId: string): () => void {
+  const channel = supabase
+    .channel(`day-items-sync-${tripId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'day_items', filter: `trip_id=eq.${tripId}` },
+      async (payload) => {
+        if (payload.eventType === 'DELETE') {
+          await removeLocalDayItem((payload.old as { id: string }).id)
+        } else {
+          await upsertLocalDayItem(payload.new as RemoteDayItemRow)
         }
         notifyLocalChange()
       }

@@ -26,37 +26,40 @@ export class DuplicateDayError extends Error {
  * immediately, queue the insert for Supabase, never await the network.
  * Does not notify on its own -- see createDay/applyDaySync below for why.
  *
- * Checks the UNIQUE(trip_id, date) constraint itself first, rather than
- * attempting the insert and catching the violation -- expo-sqlite's web
- * (wasm) build throws a generic "Error finalizing statement" on any
- * constraint failure with no indication of which constraint or why, so
- * message-sniffing the error can't reliably tell a duplicate date apart
- * from any other failure there. A pre-check sidesteps that entirely and
- * works identically on every platform.
+ * A separate "does this date already exist" SELECT before the INSERT looks
+ * right but isn't atomic -- two overlapping calls for the same date (e.g.
+ * the trip overview staying mounted twice at once under Expo Router's
+ * stack, each with its own load()) can both pass the SELECT before either
+ * reaches the INSERT, and the loser then throws a raw, uncaught UNIQUE
+ * constraint error instead of the handled DuplicateDayError. Folding the
+ * check into the INSERT itself via ON CONFLICT closes that window: SQLite
+ * resolves it as a single atomic statement, so there's no gap for a second
+ * caller to land in. This targets days_trip_date_active (the partial
+ * UNIQUE(trip_id, date) WHERE deleted_at IS NULL index from schema.ts)
+ * explicitly, since a plain ON CONFLICT(trip_id, date) wouldn't match a
+ * partial index. It also sidesteps web's unhelpful generic "Error
+ * finalizing statement" on constraint failures, since there's no
+ * constraint violation left to throw -- just a run with zero changes.
  */
 async function insertDayLocally(input: CreateDayInput): Promise<string> {
   const db = await getDb()
 
-  const existing = await db.getFirstAsync(
-    'SELECT 1 FROM days WHERE trip_id = ? AND date = ? AND deleted_at IS NULL',
-    input.tripId,
-    input.date
-  )
-  if (existing) {
-    throw new DuplicateDayError(input.date)
-  }
-
   const id = uuid()
   const now = new Date().toISOString()
 
-  await db.runAsync(
-    'INSERT INTO days (id, trip_id, destination_id, date, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, NULL)',
+  const result = await db.runAsync(
+    `INSERT INTO days (id, trip_id, destination_id, date, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, NULL)
+     ON CONFLICT (trip_id, date) WHERE deleted_at IS NULL DO NOTHING`,
     id,
     input.tripId,
     input.destinationId,
     input.date,
     now
   )
+  if (result.changes === 0) {
+    throw new DuplicateDayError(input.date)
+  }
 
   await enqueueMutation('days', 'insert', id, {
     id,

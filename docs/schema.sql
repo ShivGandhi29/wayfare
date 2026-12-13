@@ -376,7 +376,9 @@ create trigger trips_seed_owner after insert on trips
 -- enforces the same policies as a normal authenticated request), this is
 -- the separate, easy-to-forget step that turns events on for the table at
 -- all. Add every trip-scoped table as its local SQLite mirror gets built
--- (see src/db/sync.ts) -- trips, destinations and days are wired up so far.
+-- (see src/db/sync.ts) -- trips, destinations, days and day_items are
+-- wired up so far.
 alter publication supabase_realtime add table trips;
 alter publication supabase_realtime add table destinations;
 alter publication supabase_realtime add table days;
+alter publication supabase_realtime add table day_items;

@@ -8,6 +8,30 @@ import { getDb } from './database'
 
 const FLUSH_TIMEOUT_MS = 10000
 
+/**
+ * Postgres SQLSTATEs that will never succeed on retry because they depend
+ * on the payload/row itself, not on network or server conditions -- RLS
+ * rejection, a FK pointing at a row that doesn't exist, a bad literal, etc.
+ * Everything else (timeouts, aborts, connection errors, 5xx) is treated as
+ * transient and keeps the existing stop-and-retry-later behavior, since
+ * those really can succeed if tried again.
+ */
+const PERMANENT_ERROR_CODES = new Set([
+  '42501', // insufficient_privilege (RLS policy rejection)
+  '23502', // not_null_violation
+  '23503', // foreign_key_violation
+  '23505', // unique_violation
+  '23514', // check_violation
+  '22P02', // invalid_text_representation
+  '22007', // invalid_datetime_format
+  '42703', // undefined_column
+  '42P01', // undefined_table
+])
+
+function isPermanentError(e: unknown): boolean {
+  return typeof e === 'object' && e !== null && 'code' in e && PERMANENT_ERROR_CODES.has(String((e as { code: unknown }).code))
+}
+
 export type MutationOp = 'insert' | 'update' | 'delete'
 
 type QueuedMutation = {
@@ -97,6 +121,24 @@ export async function flushMutationQueue(): Promise<void> {
         const { error } = await query.abortSignal(timeoutSignal(FLUSH_TIMEOUT_MS))
         if (error) throw error
       } catch (e) {
+        if (isPermanentError(e)) {
+          // Retrying buys nothing here -- the same payload against the same
+          // row will fail the same way forever, so leaving it queued would
+          // block every other mutation behind it indefinitely instead. Drop
+          // it and keep walking the rest of the queue in order.
+          // console.warn, not .error: this is handled, not a crash -- using
+          // .error would pop Expo's intrusive red-box overlay on every
+          // dropped row, which is exactly the "on repeat" problem this is
+          // meant to avoid when a whole trip's worth of mutations are stuck
+          // behind the same permanent failure.
+          console.warn(
+            `flushMutationQueue: ${next.table_name} ${next.op} on ${next.row_id} failed permanently, dropping:`,
+            e instanceof Error ? e.message : e
+          )
+          await db.runAsync('DELETE FROM mutation_queue WHERE id = ?', next.id)
+          continue
+        }
+
         console.warn(
           `flushMutationQueue: ${next.table_name} ${next.op} on ${next.row_id} failed, stopping to preserve order:`,
           e instanceof Error ? e.message : e
