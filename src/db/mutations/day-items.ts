@@ -11,7 +11,8 @@ export type CreateDayItemInput = {
   tripId: string
   dayId: string
   slot: DaySlot
-  text: string
+  text?: string | null
+  placeId?: string | null
   createdBy: string
 }
 
@@ -19,9 +20,18 @@ export type CreateDayItemInput = {
  * Same shape as createDestination: write the local mirror immediately,
  * queue the insert for Supabase, never await the network. Sort is computed
  * from this item's own (dayId, slot) siblings specifically, not every item
- * on the day -- each slot orders independently.
+ * on the day -- each slot orders independently. text can be a plain item,
+ * or a note beside a place (docs/schema.sql's own words for the column) --
+ * mirrors the item_has_content check constraint locally so a bad call fails
+ * fast here instead of only surfacing as a permanent sync failure later.
  */
 export async function createDayItem(input: CreateDayItemInput): Promise<string> {
+  const text = input.text?.trim() || null
+  const placeId = input.placeId ?? null
+  if (!text && !placeId) {
+    throw new Error('createDayItem requires text, a placeId, or both')
+  }
+
   const db = await getDb()
 
   const existing = await db.getAllAsync<{ sort: string }>(
@@ -36,12 +46,13 @@ export async function createDayItem(input: CreateDayItemInput): Promise<string> 
 
   await db.runAsync(
     `INSERT INTO day_items (id, trip_id, day_id, slot, place_id, text, kind, origin, rationale, sort, accepted_at, accepted_by, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, NULL, ?, 'plan', 'user', NULL, ?, NULL, NULL, ?, NULL)`,
+     VALUES (?, ?, ?, ?, ?, ?, 'plan', 'user', NULL, ?, NULL, NULL, ?, NULL)`,
     id,
     input.tripId,
     input.dayId,
     input.slot,
-    input.text,
+    placeId,
+    text,
     sort,
     now
   )
@@ -51,7 +62,8 @@ export async function createDayItem(input: CreateDayItemInput): Promise<string> 
     trip_id: input.tripId,
     day_id: input.dayId,
     slot: input.slot,
-    text: input.text,
+    place_id: placeId,
+    text,
     kind: 'plan',
     origin: 'user',
     sort,

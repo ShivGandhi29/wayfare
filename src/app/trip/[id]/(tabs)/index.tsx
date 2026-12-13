@@ -1,24 +1,30 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
+import { router, useFocusEffect, useGlobalSearchParams } from 'expo-router'
 
 import { applyDaySync, type DaySyncPlan, hasDayContent, planDaySync, updateDayDestination } from '@/db/mutations/days'
 import { createDestination } from '@/db/mutations/destinations'
+import { createIdea, deleteIdea } from '@/db/mutations/ideas'
 import { InvalidDateRangeError, updateTripDates } from '@/db/mutations/trips'
 import { getDays, type LocalDayRow } from '@/db/queries/days'
 import { getDestinations, type LocalDestinationRow } from '@/db/queries/destinations'
+import { getIdeas, type LocalIdeaRow } from '@/db/queries/ideas'
+import { getPlaces, type LocalPlaceRow } from '@/db/queries/places'
 import { getTrip, type LocalTripRow } from '@/db/queries/trips'
 import { Button } from '@/design/button'
 import { DateField } from '@/design/date-field'
 import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
+import { TimelineStrip } from '@/design/timeline-strip'
 import { minTouchTarget, radius, spacing } from '@/design/tokens'
 import { useAuth } from '@/lib/auth-context'
 import { useSync, useTripSync } from '@/lib/sync-context'
 
 export default function TripOverview() {
-  const { id } = useLocalSearchParams<{ id: string }>()
+  // See places.tsx for why this is useGlobalSearchParams, not
+  // useLocalSearchParams, now that both screens are Tabs leaves.
+  const { id } = useGlobalSearchParams<{ id: string }>()
   const { colors } = useAppTheme()
   const { session } = useAuth()
   const { version } = useSync()
@@ -27,6 +33,8 @@ export default function TripOverview() {
   const [trip, setTrip] = useState<LocalTripRow | null>(null)
   const [destinations, setDestinations] = useState<LocalDestinationRow[]>([])
   const [days, setDays] = useState<LocalDayRow[]>([])
+  const [ideas, setIdeas] = useState<LocalIdeaRow[]>([])
+  const [places, setPlaces] = useState<LocalPlaceRow[]>([])
 
   const [datesError, setDatesError] = useState<string | null>(null)
   const [pendingDateChange, setPendingDateChange] = useState<{
@@ -38,6 +46,12 @@ export default function TripOverview() {
   const [destinationName, setDestinationName] = useState('')
   const [addingDestination, setAddingDestination] = useState(false)
   const [destinationError, setDestinationError] = useState<string | null>(null)
+
+  const [ideaTitle, setIdeaTitle] = useState('')
+  const [ideaNote, setIdeaNote] = useState('')
+  const [ideaPlaceId, setIdeaPlaceId] = useState<string | null>(null)
+  const [addingIdea, setAddingIdea] = useState(false)
+  const [ideaError, setIdeaError] = useState<string | null>(null)
 
   // load() isn't safe to run twice at once -- it can itself write (the day
   // auto-sync below), and two overlapping copies both reading the same
@@ -62,6 +76,8 @@ export default function TripOverview() {
         const fetchedTrip = await getTrip(id)
         setTrip(fetchedTrip)
         setDestinations(await getDestinations(id))
+        setIdeas(await getIdeas(id))
+        setPlaces(await getPlaces(id))
 
         let fetchedDays = await getDays(id)
         // Keeps the day list in sync with the trip's own date range on
@@ -96,6 +112,8 @@ export default function TripOverview() {
   function destinationFor(destinationId: string | null) {
     return destinations.find((d) => d.id === destinationId) ?? null
   }
+
+  const placesById = useMemo(() => new Map(places.map((p) => [p.id, p])), [places])
 
   async function changeStartDate(startDate: string) {
     if (!trip) return
@@ -174,6 +192,40 @@ export default function TripOverview() {
     await load()
   }
 
+  async function addIdea() {
+    const trimmed = ideaTitle.trim()
+    if (!trimmed || !session?.user || !id) return
+    setIdeaError(null)
+    setAddingIdea(true)
+    try {
+      await createIdea({
+        tripId: id,
+        title: trimmed,
+        note: ideaNote.trim(),
+        placeId: ideaPlaceId,
+        createdBy: session.user.id,
+      })
+      setIdeaTitle('')
+      setIdeaNote('')
+      setIdeaPlaceId(null)
+      await load()
+    } catch (e) {
+      setIdeaError(String(e))
+    } finally {
+      setAddingIdea(false)
+    }
+  }
+
+  async function removeIdea(ideaId: string) {
+    setIdeaError(null)
+    try {
+      await deleteIdea(ideaId)
+      await load()
+    } catch (e) {
+      setIdeaError(String(e))
+    }
+  }
+
   // Only the days that actually have something on them are worth calling
   // out in the confirmation panel -- an empty day being dropped from a
   // shrinking range is the expected, silent case, and listing it alongside
@@ -206,6 +258,12 @@ export default function TripOverview() {
                 {trip?.title ?? ' '}
               </Text>
             </View>
+
+            {days.length > 0 ? (
+              <View style={styles.timelineBlock}>
+                <TimelineStrip days={days} destinations={destinations} />
+              </View>
+            ) : null}
 
             {trip ? (
               <View style={[styles.panel, { borderColor: colors.line }]}>
@@ -301,6 +359,100 @@ export default function TripOverview() {
                 </View>
               ) : null}
             </View>
+
+            <View style={[styles.panel, { borderColor: colors.line }]}>
+              <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
+                Ideas
+              </Text>
+              <Text size='small' color={colors.soft} style={{ marginBottom: spacing.sm }}>
+                Things worth doing that aren&apos;t on a day yet.
+              </Text>
+
+              <TextInput
+                value={ideaTitle}
+                onChangeText={setIdeaTitle}
+                placeholder='Idea'
+                placeholderTextColor={colors.soft}
+                style={[styles.input, { flex: undefined, borderColor: colors.line, color: colors.ink, marginBottom: spacing.sm }]}
+              />
+
+              {places.length > 0 ? (
+                <View style={[styles.chipRow, { marginBottom: spacing.sm }]}>
+                  {places.map((place) => {
+                    const selected = ideaPlaceId === place.id
+                    return (
+                      <Pressable
+                        key={place.id}
+                        accessibilityRole='button'
+                        accessibilityState={{ selected }}
+                        onPress={() => setIdeaPlaceId(selected ? null : place.id)}
+                        style={[
+                          styles.chip,
+                          { borderColor: colors.line, backgroundColor: selected ? colors.red : 'transparent' },
+                        ]}
+                      >
+                        <Text size='small' color={selected ? '#fff' : colors.ink}>
+                          {place.name}
+                        </Text>
+                      </Pressable>
+                    )
+                  })}
+                </View>
+              ) : null}
+
+              <TextInput
+                value={ideaNote}
+                onChangeText={setIdeaNote}
+                placeholder='Note (optional)'
+                placeholderTextColor={colors.soft}
+                multiline
+                style={[
+                  styles.input,
+                  styles.noteInput,
+                  { flex: undefined, borderColor: colors.line, color: colors.ink, marginBottom: spacing.sm },
+                ]}
+              />
+
+              <Button title='Add idea' onPress={addIdea} loading={addingIdea} disabled={!ideaTitle.trim()} />
+
+              {ideaError ? (
+                <Text color={colors.blocker} size='small' style={{ marginTop: spacing.sm }}>
+                  {ideaError}
+                </Text>
+              ) : null}
+
+              {ideas.length > 0 ? (
+                <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
+                  {ideas.map((idea) => {
+                    const linkedPlace = idea.place_id ? placesById.get(idea.place_id) : null
+                    return (
+                      <View key={idea.id} style={[styles.ideaCard, { borderColor: colors.line }]}>
+                        <Text variant='bodyMedium' size='body'>
+                          {idea.title}
+                        </Text>
+                        {idea.note ? (
+                          <Text size='small' color={colors.soft} style={{ marginTop: spacing.xs }}>
+                            {idea.note}
+                          </Text>
+                        ) : null}
+                        {linkedPlace ? (
+                          <Text size='small' color={colors.soft} style={{ marginTop: spacing.xs }}>
+                            {linkedPlace.name}
+                          </Text>
+                        ) : null}
+                        <Button
+                          title='Remove'
+                          variant='ghost'
+                          onPress={() => removeIdea(idea.id)}
+                          accessibilityLabel={`Remove ${idea.title}`}
+                          style={{ marginTop: spacing.sm, alignSelf: 'flex-start' }}
+                        />
+                      </View>
+                    )
+                  })}
+                </View>
+              ) : null}
+            </View>
           </>
         }
         ListEmptyComponent={
@@ -365,6 +517,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { paddingHorizontal: spacing.md, paddingTop: spacing.lg },
   titleBlock: { paddingHorizontal: spacing.lg, gap: 2 },
+  timelineBlock: { paddingHorizontal: spacing.lg, marginTop: spacing.sm, marginBottom: spacing.md },
   panel: { margin: spacing.lg, marginTop: 0, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },
   row: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   input: {
@@ -375,6 +528,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     fontSize: 16,
   },
+  noteInput: { minHeight: 80, paddingTop: spacing.sm, textAlignVertical: 'top' },
   confirm: {
     marginTop: spacing.sm,
     padding: spacing.sm,
@@ -382,6 +536,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     gap: spacing.xs,
   },
+  ideaCard: { padding: spacing.md, borderWidth: 1, borderRadius: radius.card },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   chip: {
     flexDirection: 'row',

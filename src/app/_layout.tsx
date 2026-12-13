@@ -7,6 +7,7 @@ import { useFonts } from 'expo-font'
 import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { useEffect } from 'react'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
 
 import { AuthProvider, useAuth } from '@/lib/auth-context'
 import { SyncProvider } from '@/lib/sync-context'
@@ -29,13 +30,17 @@ export default function RootLayout() {
   }
 
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <SyncProvider>
-          <RootNavigator />
-        </SyncProvider>
-      </AuthProvider>
-    </ThemeProvider>
+    // react-native-gesture-handler requires the app root inside this view --
+    // needed for the Map tab's pan/pinch gestures (see trip/[id]/(tabs)/map.tsx).
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ThemeProvider>
+        <AuthProvider>
+          <SyncProvider>
+            <RootNavigator />
+          </SyncProvider>
+        </AuthProvider>
+      </ThemeProvider>
+    </GestureHandlerRootView>
   )
 }
 
@@ -56,7 +61,7 @@ function RootNavigator() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Protected guard={!!session}>
         <Stack.Screen name='index' />
-        <Stack.Screen name='trip/[id]/index' />
+        <Stack.Screen name='trip/[id]' />
       </Stack.Protected>
       <Stack.Protected guard={!session}>
         <Stack.Screen name='(auth)/sign-in' />

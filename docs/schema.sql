@@ -21,7 +21,7 @@ create type member_role     as enum ('owner','editor','viewer');
 create type day_slot        as enum ('morning','afternoon','evening','transport','food');
 create type item_kind       as enum ('plan','suggestion');
 create type row_origin      as enum ('user','ai','import');
-create type place_category  as enum ('stay','sight','food','night','daytrip','transit','shop','other');
+create type place_category  as enum ('stay','sight','food','night','daytrip','transit','shop','other','tech');
 create type booking_kind    as enum ('flight','train','bus','ferry','hotel','tour','ticket','other');
 create type flag_severity   as enum ('info','warn','blocker');
 
@@ -376,9 +376,13 @@ create trigger trips_seed_owner after insert on trips
 -- enforces the same policies as a normal authenticated request), this is
 -- the separate, easy-to-forget step that turns events on for the table at
 -- all. Add every trip-scoped table as its local SQLite mirror gets built
--- (see src/db/sync.ts) -- trips, destinations, days and day_items are
--- wired up so far.
+-- (see src/db/sync.ts) -- trips, destinations, days, day_items, places,
+-- checklist_items, bookings and ideas are wired up so far.
 alter publication supabase_realtime add table trips;
 alter publication supabase_realtime add table destinations;
 alter publication supabase_realtime add table days;
 alter publication supabase_realtime add table day_items;
+alter publication supabase_realtime add table places;
+alter publication supabase_realtime add table checklist_items;
+alter publication supabase_realtime add table bookings;
+alter publication supabase_realtime add table ideas;

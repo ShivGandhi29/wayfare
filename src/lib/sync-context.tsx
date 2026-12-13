@@ -6,13 +6,21 @@ import { getDb } from '@/db/database'
 import { flushMutationQueue, getPendingMutationCount } from '@/db/mutation-queue'
 import { onLocalChange } from '@/db/sync-events'
 import {
+  pullBookings,
+  pullChecklistItems,
   pullDayItems,
   pullDays,
   pullDestinations,
+  pullIdeas,
+  pullPlaces,
   pullTrips,
+  subscribeBookingsRealtime,
+  subscribeChecklistItemsRealtime,
   subscribeDayItemsRealtime,
   subscribeDaysRealtime,
   subscribeDestinationsRealtime,
+  subscribeIdeasRealtime,
+  subscribePlacesRealtime,
   subscribeTripsRealtime,
 } from '@/db/sync'
 
@@ -158,12 +166,20 @@ function acquireTripRealtime(tripId: string): () => void {
     const unsubscribeDestinations = subscribeDestinationsRealtime(tripId)
     const unsubscribeDays = subscribeDaysRealtime(tripId)
     const unsubscribeDayItems = subscribeDayItemsRealtime(tripId)
+    const unsubscribePlaces = subscribePlacesRealtime(tripId)
+    const unsubscribeChecklistItems = subscribeChecklistItemsRealtime(tripId)
+    const unsubscribeBookings = subscribeBookingsRealtime(tripId)
+    const unsubscribeIdeas = subscribeIdeasRealtime(tripId)
     tripRealtimeSubscriptions.set(tripId, {
       refCount: 1,
       unsubscribe: () => {
         unsubscribeDestinations()
         unsubscribeDays()
         unsubscribeDayItems()
+        unsubscribePlaces()
+        unsubscribeChecklistItems()
+        unsubscribeBookings()
+        unsubscribeIdeas()
       },
     })
   }
@@ -206,6 +222,10 @@ export function useTripSync(tripId: string | undefined) {
     pullDestinations(tripId)
     pullDays(tripId)
     pullDayItems(tripId)
+    pullPlaces(tripId)
+    pullChecklistItems(tripId)
+    pullBookings(tripId)
+    pullIdeas(tripId)
 
     return release
   }, [tripId, isPreview])

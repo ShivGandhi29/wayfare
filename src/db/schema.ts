@@ -1,11 +1,22 @@
 import type { SQLiteDatabase } from 'expo-sqlite'
 
 /**
- * Bump this and add another `if (version < N)` block below when a table
- * changes shape -- never edit an already-shipped block, PRAGMA user_version
- * tracks which ones a given device has already run.
+ * Bump this and add another `if (version < N)` block below ONLY for a
+ * genuinely non-idempotent change -- the days v3->v4 rebuild below (drops
+ * and renames a table) is the one example so far. PRAGMA user_version only
+ * records that a device ran a given block once, not what that block
+ * actually did at the time, so a device can get permanently stuck at a
+ * version number without the side effect it's supposed to guarantee -- hit
+ * this three times now (day_items, then places twice, the second time from
+ * a device that stamped user_version = 8 without ever successfully running
+ * the CREATE TABLE in that block). A plain `CREATE TABLE IF NOT EXISTS`
+ * never needs a version gate: it's a no-op once the table exists, so it
+ * belongs in the unconditional section at the bottom instead, where it
+ * self-heals on every single launch regardless of what version a device is
+ * stuck at. Only reach for a numbered block when the statement genuinely
+ * can't run twice safely.
  */
-const SCHEMA_VERSION = 6
+const SCHEMA_VERSION = 4
 
 export async function migrate(db: SQLiteDatabase) {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version')
@@ -89,7 +100,8 @@ export async function migrate(db: SQLiteDatabase) {
     // soft-deleted row sitting on that (trip_id, date) slot forever, so the
     // date can never be re-added -- it fails with a generic "Error
     // finalizing statement" on web, since expo-sqlite's wasm build doesn't
-    // say which constraint a failure came from.
+    // say which constraint a failure came from. Not idempotent (it drops and
+    // renames a table), so this one genuinely needs the version gate.
     await db.execAsync(`
       CREATE TABLE days_v4 (
         id TEXT PRIMARY KEY NOT NULL,
@@ -112,62 +124,117 @@ export async function migrate(db: SQLiteDatabase) {
     `)
   }
 
-  if (version < 5) {
-    // The three-slot day editor. place_id stays unused until the places
-    // directory exists (local and remote), but the column's here now so
-    // this table's shape already matches docs/schema.sql and doesn't need
-    // its own bump later just to add it. No created_by/created_at columns,
-    // same as days/destinations -- those only ever travel through the
-    // mutation-queue payload, never stored locally.
-    await db.execAsync(`
-      CREATE TABLE IF NOT EXISTS day_items (
-        id TEXT PRIMARY KEY NOT NULL,
-        trip_id TEXT NOT NULL,
-        day_id TEXT NOT NULL,
-        slot TEXT NOT NULL,
-        place_id TEXT,
-        text TEXT,
-        kind TEXT NOT NULL DEFAULT 'plan',
-        origin TEXT NOT NULL DEFAULT 'user',
-        rationale TEXT,
-        sort TEXT NOT NULL,
-        accepted_at TEXT,
-        accepted_by TEXT,
-        updated_at TEXT NOT NULL,
-        deleted_at TEXT
-      );
-      CREATE INDEX IF NOT EXISTS day_items_day_id ON day_items (day_id, slot);
-    `)
-  }
-
-  if (version < 6) {
-    // Backfill for any device that already stamped user_version = 5 before
-    // the day_items table above existed in that block -- PRAGMA user_version
-    // only records that version 5 ran once, not what it actually contained,
-    // so a device in that state would otherwise never create this table.
-    // IF NOT EXISTS makes this a no-op on devices that got it the first time.
-    await db.execAsync(`
-      CREATE TABLE IF NOT EXISTS day_items (
-        id TEXT PRIMARY KEY NOT NULL,
-        trip_id TEXT NOT NULL,
-        day_id TEXT NOT NULL,
-        slot TEXT NOT NULL,
-        place_id TEXT,
-        text TEXT,
-        kind TEXT NOT NULL DEFAULT 'plan',
-        origin TEXT NOT NULL DEFAULT 'user',
-        rationale TEXT,
-        sort TEXT NOT NULL,
-        accepted_at TEXT,
-        accepted_by TEXT,
-        updated_at TEXT NOT NULL,
-        deleted_at TEXT
-      );
-      CREATE INDEX IF NOT EXISTS day_items_day_id ON day_items (day_id, slot);
-    `)
-  }
-
   if (version < SCHEMA_VERSION) {
     await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`)
   }
+
+  // Unconditional and idempotent -- runs on every launch regardless of
+  // user_version, so a table always gets created the moment this code
+  // exists on a device, no matter what version number that device already
+  // stamped. See the SCHEMA_VERSION comment above for why these don't use a
+  // version gate the way the blocks above do.
+  await db.execAsync(`
+    -- The three-slot day editor. place_id stays unused until the places
+    -- directory has a UI path to set it, but the column's here now so this
+    -- table's shape already matches docs/schema.sql. No created_by/
+    -- created_at columns, same as days/destinations -- those only ever
+    -- travel through the mutation-queue payload, never stored locally.
+    CREATE TABLE IF NOT EXISTS day_items (
+      id TEXT PRIMARY KEY NOT NULL,
+      trip_id TEXT NOT NULL,
+      day_id TEXT NOT NULL,
+      slot TEXT NOT NULL,
+      place_id TEXT,
+      text TEXT,
+      kind TEXT NOT NULL DEFAULT 'plan',
+      origin TEXT NOT NULL DEFAULT 'user',
+      rationale TEXT,
+      sort TEXT NOT NULL,
+      accepted_at TEXT,
+      accepted_by TEXT,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS day_items_day_id ON day_items (day_id, slot);
+
+    -- The places directory. No sort column -- places aren't manually
+    -- ordered, the UI groups them by destination then category instead
+    -- (see src/app/trip/[id]/(tabs)/places.tsx).
+    CREATE TABLE IF NOT EXISTS places (
+      id TEXT PRIMARY KEY NOT NULL,
+      trip_id TEXT NOT NULL,
+      destination_id TEXT,
+      name TEXT NOT NULL,
+      local_name TEXT,
+      category TEXT NOT NULL DEFAULT 'other',
+      note TEXT,
+      lat REAL,
+      lng REAL,
+      maps_query TEXT,
+      booking_hint TEXT,
+      external_url TEXT,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS places_trip_id ON places (trip_id, destination_id);
+
+    -- The "Book before you go" checklist. done_by and for_member_ids-style
+    -- attribution columns stay off this local mirror -- no member list to
+    -- attribute them to yet, same reasoning as place_id on day_items above.
+    CREATE TABLE IF NOT EXISTS checklist_items (
+      id TEXT PRIMARY KEY NOT NULL,
+      trip_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      due_label TEXT,
+      due_at TEXT,
+      note TEXT,
+      place_id TEXT,
+      external_url TEXT,
+      done_at TEXT,
+      sort TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS checklist_items_trip_id ON checklist_items (trip_id);
+
+    -- Flights, trains, hotels and the like. for_member_ids and
+    -- attachment_path stay off this local mirror -- no people picker or
+    -- working Storage upload yet to write them.
+    CREATE TABLE IF NOT EXISTS bookings (
+      id TEXT PRIMARY KEY NOT NULL,
+      trip_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      title TEXT NOT NULL,
+      operator TEXT,
+      reference TEXT,
+      starts_at TEXT,
+      ends_at TEXT,
+      from_label TEXT,
+      to_label TEXT,
+      place_id TEXT,
+      cost_cents INTEGER,
+      currency TEXT,
+      note TEXT,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS bookings_trip_id ON bookings (trip_id);
+
+    -- The trip-wide wishlist -- things worth doing that haven't been
+    -- slotted into a day yet. Shown on the trip overview, not its own tab
+    -- (five tabs is already Material's own bottom-nav ceiling). No
+    -- created_by/created_at/origin columns, same reasoning as the other
+    -- unconditional tables above.
+    CREATE TABLE IF NOT EXISTS ideas (
+      id TEXT PRIMARY KEY NOT NULL,
+      trip_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      note TEXT,
+      place_id TEXT,
+      sort TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS ideas_trip_id ON ideas (trip_id);
+  `)
 }

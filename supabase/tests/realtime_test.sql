@@ -13,8 +13,8 @@ select results_eq(
   $$ select tablename::text collate "C" from pg_publication_tables
      where pubname = 'supabase_realtime' and schemaname = 'public'
      order by tablename $$,
-  $$ values ('day_items'::text collate "C"), ('days'), ('destinations'), ('trips') $$,
-  'trips, destinations, days and day_items are all in the supabase_realtime publication'
+  $$ values ('bookings'::text collate "C"), ('checklist_items'), ('day_items'), ('days'), ('destinations'), ('ideas'), ('places'), ('trips') $$,
+  'trips, destinations, days, day_items, places, checklist_items, bookings and ideas are all in the supabase_realtime publication'
 );
 
 select * from finish();
