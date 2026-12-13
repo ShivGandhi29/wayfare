@@ -1,0 +1,1 @@
+{"nodes": [{"id": "$graphify-root$_supabase_migrations_20261213011435_realtime_days_sql", "label": "20261213011435_realtime_days.sql", "file_type": "code", "source_file": "supabase/migrations/20261213011435_realtime_days.sql", "source_location": null}], "edges": []}
