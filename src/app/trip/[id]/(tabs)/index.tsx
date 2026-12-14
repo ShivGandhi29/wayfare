@@ -577,7 +577,7 @@ const styles = StyleSheet.create({
   titleBlock: { paddingHorizontal: spacing.lg, gap: spacing.hairline },
   auditRow: { paddingHorizontal: spacing.lg, marginTop: spacing.sm, alignItems: 'flex-start' },
   timelineBlock: { paddingHorizontal: spacing.lg, marginTop: spacing.sm, marginBottom: spacing.md },
-  panel: { margin: spacing.lg, marginTop: 0, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },
+  panel: { marginBottom: spacing.lg, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },
   row: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   input: {
     flex: 1,
