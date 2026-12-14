@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { Ionicons } from '@expo/vector-icons'
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useFocusEffect, useGlobalSearchParams } from 'expo-router'
@@ -669,20 +668,6 @@ export default function TripOverview() {
           ) : null}
         </View>
       </ScrollView>
-
-      {provider.available && provider.supports('askTrip') ? (
-        <Pressable
-          accessibilityRole='button'
-          accessibilityLabel='Ask Wayfare'
-          onPress={() => router.push(`/trip/${id}/ask`)}
-          style={[styles.askButton, { backgroundColor: colors.red }]}
-        >
-          <Ionicons name='sparkles' size={16} color='#fff' />
-          <Text variant='bodySemibold' color='#fff' size='small'>
-            Ask Wayfare
-          </Text>
-        </Pressable>
-      ) : null}
     </SafeAreaView>
   )
 }
@@ -748,20 +733,4 @@ const styles = StyleSheet.create({
   },
   chipDot: { width: 8, height: 8, borderRadius: 4 },
   list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.sm },
-  askButton: {
-    position: 'absolute',
-    right: spacing.lg,
-    bottom: spacing.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.md,
-    minHeight: minTouchTarget,
-    borderRadius: radius.chip,
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-  },
 })
