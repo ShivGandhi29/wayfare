@@ -10,6 +10,7 @@ import { notifyLocalChange } from '../sync-events'
 export type CreateDestinationInput = {
   tripId: string
   name: string
+  countryCode?: string | null
   createdBy: string
 }
 
@@ -32,13 +33,15 @@ export async function createDestination(input: CreateDestinationInput): Promise<
   const now = new Date().toISOString()
   const accent = destinationAccents[existing.length % destinationAccents.length]
   const sort = nextSortKey(existing.length > 0 ? existing[existing.length - 1].sort : null)
+  const countryCode = input.countryCode || null
 
   await db.runAsync(
-    'INSERT INTO destinations (id, trip_id, name, local_name, accent, sort, updated_at, deleted_at) VALUES (?, ?, ?, NULL, ?, ?, ?, NULL)',
+    'INSERT INTO destinations (id, trip_id, name, local_name, accent, country_code, sort, updated_at, deleted_at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, NULL)',
     id,
     input.tripId,
     input.name,
     accent,
+    countryCode,
     sort,
     now
   )
@@ -48,6 +51,7 @@ export async function createDestination(input: CreateDestinationInput): Promise<
     trip_id: input.tripId,
     name: input.name,
     accent,
+    country_code: countryCode,
     sort,
     created_by: input.createdBy,
   })

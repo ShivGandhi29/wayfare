@@ -104,6 +104,7 @@ type RemoteDestinationRow = {
   name: string
   local_name: string | null
   accent: string
+  country_code: string | null
   sort: string
   updated_at: string
   deleted_at: string | null
@@ -112,12 +113,13 @@ type RemoteDestinationRow = {
 async function upsertLocalDestination(row: RemoteDestinationRow) {
   const db = await getDb()
   await db.runAsync(
-    `INSERT INTO destinations (id, trip_id, name, local_name, accent, sort, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO destinations (id, trip_id, name, local_name, accent, country_code, sort, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        name = excluded.name,
        local_name = excluded.local_name,
        accent = excluded.accent,
+       country_code = excluded.country_code,
        sort = excluded.sort,
        updated_at = excluded.updated_at,
        deleted_at = excluded.deleted_at
@@ -127,6 +129,7 @@ async function upsertLocalDestination(row: RemoteDestinationRow) {
     row.name,
     row.local_name,
     row.accent,
+    row.country_code,
     row.sort,
     row.updated_at,
     row.deleted_at
@@ -146,7 +149,7 @@ async function removeLocalDestination(id: string) {
 export async function pullDestinations(tripId: string): Promise<void> {
   const { data, error } = await supabase
     .from('destinations')
-    .select('id, trip_id, name, local_name, accent, sort, updated_at, deleted_at')
+    .select('id, trip_id, name, local_name, accent, country_code, sort, updated_at, deleted_at')
     .eq('trip_id', tripId)
     .abortSignal(timeoutSignal(QUERY_TIMEOUT_MS))
 

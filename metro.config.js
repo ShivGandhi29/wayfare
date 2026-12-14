@@ -20,4 +20,24 @@ config.server.enhanceMiddleware = (middleware) => {
   }
 }
 
+// countrycitystatejson's ESM build lazy-loads each country's data with
+// `import('./x.json', { with: { type: 'json' } })` -- import-attributes
+// syntax Metro's transformer rejects ("Invalid call" TransformError). Its
+// CJS build does the same lazy-loading with plain `require()`, which Metro
+// handles natively, so force CJS resolution for this one package rather
+// than changing conditions project-wide.
+// Metro's exports-map "import"/"require" condition comes from whether the
+// *importing* file used ESM or CJS syntax (context.isESMImport), not from
+// unstable_conditionNames -- forcing isESMImport: false for this package is
+// what actually picks its CJS build regardless of our own import syntax.
+const defaultResolveRequest = config.resolver.resolveRequest
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (moduleName === 'countrycitystatejson' || moduleName.startsWith('countrycitystatejson/')) {
+    return context.resolveRequest({ ...context, isESMImport: false }, moduleName, platform)
+  }
+  return defaultResolveRequest
+    ? defaultResolveRequest(context, moduleName, platform)
+    : context.resolveRequest(context, moduleName, platform)
+}
+
 module.exports = config

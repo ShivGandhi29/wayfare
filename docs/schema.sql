@@ -79,16 +79,17 @@ create table trip_invites (
 -- ---------------------------------------------------------------- content
 
 create table destinations (
-  id         uuid primary key,
-  trip_id    uuid not null references trips on delete cascade,
-  name       text not null,
-  local_name text,
-  accent     text not null,              -- hex, drives day cards, pins, timeline
-  sort       text not null,              -- fractional index
-  created_by uuid not null references profiles,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  deleted_at timestamptz
+  id           uuid primary key,
+  trip_id      uuid not null references trips on delete cascade,
+  name         text not null,
+  local_name   text,
+  accent       text not null,            -- hex, drives day cards, pins, timeline
+  country_code text,                     -- ISO 3166-1 alpha-2, from the country picker; drives the hero gradient
+  sort         text not null,            -- fractional index
+  created_by   uuid not null references profiles,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  deleted_at   timestamptz
 );
 
 create table places (

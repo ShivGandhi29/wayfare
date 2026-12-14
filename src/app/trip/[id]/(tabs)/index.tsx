@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { LinearGradient } from 'expo-linear-gradient'
 import { router, useFocusEffect, useGlobalSearchParams } from 'expo-router'
 
 import { CapabilityError } from '@/ai/capability-error'
@@ -18,8 +19,10 @@ import { getIdeas, type LocalIdeaRow } from '@/db/queries/ideas'
 import { getPlaces, type LocalPlaceRow } from '@/db/queries/places'
 import { getTrip, type LocalTripRow } from '@/db/queries/trips'
 import { Button } from '@/design/button'
+import { heroColorsFor } from '@/design/country-colors'
 import { DateField } from '@/design/date-field'
 import { DayStrip, DayStripLegend } from '@/design/day-strip'
+import { DestinationPicker, type DestinationSelection } from '@/design/destination-picker'
 import { SEVERITY_LABELS, severityColors } from '@/design/severity'
 import { SyncIndicator } from '@/design/sync-indicator'
 import { Text } from '@/design/text'
@@ -89,7 +92,6 @@ export default function TripOverview() {
     plan: DaySyncPlan
   } | null>(null)
 
-  const [destinationName, setDestinationName] = useState('')
   const [addingDestination, setAddingDestination] = useState(false)
   const [destinationError, setDestinationError] = useState<string | null>(null)
 
@@ -236,14 +238,17 @@ export default function TripOverview() {
     }
   }
 
-  async function addDestination() {
-    const trimmed = destinationName.trim()
-    if (!trimmed || !session?.user || !id) return
+  async function addDestination(selection: DestinationSelection) {
+    if (!session?.user || !id) return
     setDestinationError(null)
     setAddingDestination(true)
     try {
-      await createDestination({ tripId: id, name: trimmed, createdBy: session.user.id })
-      setDestinationName('')
+      await createDestination({
+        tripId: id,
+        name: selection.name,
+        countryCode: selection.countryCode,
+        createdBy: session.user.id,
+      })
       await load()
     } catch (e) {
       setDestinationError(String(e))
@@ -319,11 +324,16 @@ export default function TripOverview() {
   const upNextPlace = upNext?.item.place_id ? placesById.get(upNext.item.place_id) : null
   const upNextDestination = upNext ? destinationsById.get(upNext.day.destination_id ?? '') ?? null : null
   const visibleFlags = flags.slice(0, 3)
+  // The trip's first destination (by sort order, same ordering the chips and
+  // day strip already use) decides the hero's colour -- a trip spanning
+  // several countries still gets one consistent header rather than one that
+  // shifts as destinations are added.
+  const heroColors = heroColorsFor(destinations[0]?.country_code, colors.hero)
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: colors.bg }]}>
       <ScrollView contentContainerStyle={styles.list}>
-        <View style={[styles.hero, { backgroundColor: colors.hero }]}>
+        <LinearGradient colors={heroColors} style={styles.hero}>
           <View style={styles.heroHeader}>
             <Text
               variant='bodyMedium'
@@ -461,7 +471,7 @@ export default function TripOverview() {
               <DayStripLegend destinations={destinations} />
             </View>
           ) : null}
-        </View>
+        </LinearGradient>
 
         {provider.available && provider.supports('auditTrip') ? (
           <View style={styles.auditRow}>
@@ -541,21 +551,7 @@ export default function TripOverview() {
           <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
             Add a destination
           </Text>
-          <View style={styles.row}>
-            <TextInput
-              value={destinationName}
-              onChangeText={setDestinationName}
-              placeholder='City or region'
-              placeholderTextColor={colors.soft}
-              style={[styles.input, { borderColor: colors.line, color: colors.ink }]}
-            />
-            <Button
-              title='Add'
-              onPress={addDestination}
-              loading={addingDestination}
-              disabled={!destinationName.trim()}
-            />
-          </View>
+          <DestinationPicker onAdd={addDestination} adding={addingDestination} />
           {destinationError ? (
             <Text color={colors.blocker} size='small' style={{ marginTop: spacing.sm }}>
               {destinationError}

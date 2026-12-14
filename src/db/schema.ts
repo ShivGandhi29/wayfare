@@ -143,6 +143,14 @@ export async function migrate(db: SQLiteDatabase) {
     await db.execAsync('ALTER TABLE trips ADD COLUMN subtitle TEXT')
   }
 
+  // ISO 3166-1 alpha-2, set when a destination is added via the country
+  // picker -- drives the hero gradient's colour (see design/country-colors.ts).
+  // Same ADD-COLUMN-if-missing pattern as trips.subtitle above.
+  const destinationColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(destinations)')
+  if (!destinationColumns.some((c) => c.name === 'country_code')) {
+    await db.execAsync('ALTER TABLE destinations ADD COLUMN country_code TEXT')
+  }
+
   // Unconditional and idempotent -- runs on every launch regardless of
   // user_version, so a table always gets created the moment this code
   // exists on a device, no matter what version number that device already

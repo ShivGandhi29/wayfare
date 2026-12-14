@@ -5,6 +5,7 @@ export type LocalDestinationRow = {
   name: string
   local_name: string | null
   accent: string
+  country_code: string | null
   sort: string
 }
 
@@ -12,7 +13,7 @@ export type LocalDestinationRow = {
 export async function getDestinations(tripId: string): Promise<LocalDestinationRow[]> {
   const db = await getDb()
   return db.getAllAsync<LocalDestinationRow>(
-    'SELECT id, name, local_name, accent, sort FROM destinations WHERE trip_id = ? AND deleted_at IS NULL ORDER BY sort ASC',
+    'SELECT id, name, local_name, accent, country_code, sort FROM destinations WHERE trip_id = ? AND deleted_at IS NULL ORDER BY sort ASC',
     tripId
   )
 }
