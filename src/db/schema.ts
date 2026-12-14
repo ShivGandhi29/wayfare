@@ -128,6 +128,21 @@ export async function migrate(db: SQLiteDatabase) {
     await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`)
   }
 
+  // ALTER TABLE ADD COLUMN can't run twice safely, so it'd normally want a
+  // version gate like the blocks above -- but a column check is just as
+  // safe and, unlike a version number, can't get permanently stuck ahead of
+  // itself the way this file's own history already has (see the
+  // SCHEMA_VERSION comment: a device stamped at user_version = 8 from a
+  // migration that was later removed from this file would skip a `version <
+  // 9` gate forever, even though it never actually got this column).
+  // Already on `trips` in Supabase since the very first migration
+  // (docs/schema.sql) -- never mirrored locally or shown anywhere until the
+  // trip hero needed somewhere to put its description line.
+  const tripColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(trips)')
+  if (!tripColumns.some((c) => c.name === 'subtitle')) {
+    await db.execAsync('ALTER TABLE trips ADD COLUMN subtitle TEXT')
+  }
+
   // Unconditional and idempotent -- runs on every launch regardless of
   // user_version, so a table always gets created the moment this code
   // exists on a device, no matter what version number that device already

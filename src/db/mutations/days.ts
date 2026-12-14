@@ -98,6 +98,16 @@ export async function updateDayDestination(dayId: string, destinationId: string 
   notifyLocalChange()
 }
 
+/** The short per-day caption shown on the trip hero's day strip, e.g. "Arrive" or "Fly home". */
+export async function updateDayShortLabel(dayId: string, shortLabel: string): Promise<void> {
+  const db = await getDb()
+  const now = new Date().toISOString()
+  const value = shortLabel.trim() || null
+  await db.runAsync('UPDATE days SET short_label = ?, updated_at = ? WHERE id = ?', value, now, dayId)
+  await enqueueMutation('days', 'update', dayId, { short_label: value })
+  notifyLocalChange()
+}
+
 /** A day counts as having content worth asking about before it's dropped -- anything a user put there on purpose, not just the date itself. */
 export function hasDayContent(day: LocalDayRow): boolean {
   return (

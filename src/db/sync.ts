@@ -9,6 +9,7 @@ const QUERY_TIMEOUT_MS = 10000
 type RemoteTripRow = {
   id: string
   title: string
+  subtitle: string | null
   start_date: string
   end_date: string
   updated_at: string
@@ -24,10 +25,11 @@ type RemoteTripRow = {
 async function upsertLocalTrip(row: RemoteTripRow) {
   const db = await getDb()
   await db.runAsync(
-    `INSERT INTO trips (id, title, start_date, end_date, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO trips (id, title, subtitle, start_date, end_date, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        title = excluded.title,
+       subtitle = excluded.subtitle,
        start_date = excluded.start_date,
        end_date = excluded.end_date,
        updated_at = excluded.updated_at,
@@ -35,6 +37,7 @@ async function upsertLocalTrip(row: RemoteTripRow) {
      WHERE excluded.updated_at >= trips.updated_at`,
     row.id,
     row.title,
+    row.subtitle,
     row.start_date,
     row.end_date,
     row.updated_at,
@@ -56,7 +59,7 @@ async function removeLocalTrip(id: string) {
 export async function pullTrips(): Promise<void> {
   const { data, error } = await supabase
     .from('trips')
-    .select('id, title, start_date, end_date, updated_at, deleted_at')
+    .select('id, title, subtitle, start_date, end_date, updated_at, deleted_at')
     .abortSignal(timeoutSignal(QUERY_TIMEOUT_MS))
 
   if (error) {

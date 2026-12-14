@@ -9,7 +9,7 @@ import { applyDaySync, type DaySyncPlan, hasDayContent, planDaySync, updateDayDe
 import { createDestination } from '@/db/mutations/destinations'
 import { createFlag } from '@/db/mutations/flags'
 import { createIdea, deleteIdea } from '@/db/mutations/ideas'
-import { InvalidDateRangeError, updateTripDates } from '@/db/mutations/trips'
+import { InvalidDateRangeError, updateTripDates, updateTripSubtitle } from '@/db/mutations/trips'
 import { getDays, type LocalDayRow } from '@/db/queries/days'
 import { getSuggestedDayItems } from '@/db/queries/day-items'
 import { getDestinations, type LocalDestinationRow } from '@/db/queries/destinations'
@@ -19,12 +19,22 @@ import { getPlaces, type LocalPlaceRow } from '@/db/queries/places'
 import { getTrip, type LocalTripRow } from '@/db/queries/trips'
 import { Button } from '@/design/button'
 import { DateField } from '@/design/date-field'
+import { DayStrip, DayStripLegend } from '@/design/day-strip'
 import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
-import { TimelineStrip } from '@/design/timeline-strip'
-import { minTouchTarget, radius, spacing } from '@/design/tokens'
+import { fonts, minTouchTarget, radius, spacing, type } from '@/design/tokens'
 import { useAuth } from '@/lib/auth-context'
+import { daysUntil } from '@/lib/dates'
 import { useSync, useTripSync } from '@/lib/sync-context'
+
+/** The hero's big number: days until the trip starts, days left once it has, or null once it's over. */
+function tripCountdown(trip: LocalTripRow): { count: number; label: string } | null {
+  const toStart = daysUntil(trip.start_date)
+  if (toStart > 0) return { count: toStart, label: toStart === 1 ? 'day to go' : 'days to go' }
+  const toEnd = daysUntil(trip.end_date)
+  if (toEnd >= 0) return { count: toEnd, label: toEnd === 1 ? 'day left' : toEnd === 0 ? 'last day' : 'days left' }
+  return null
+}
 
 export default function TripOverview() {
   // See places.tsx for why this is useGlobalSearchParams, not
@@ -45,6 +55,9 @@ export default function TripOverview() {
 
   const [auditing, setAuditing] = useState(false)
   const [auditError, setAuditError] = useState<string | null>(null)
+
+  const [subtitleDraft, setSubtitleDraft] = useState<string | null>(null)
+  const [subtitleError, setSubtitleError] = useState<string | null>(null)
 
   const [datesError, setDatesError] = useState<string | null>(null)
   const [pendingDateChange, setPendingDateChange] = useState<{
@@ -126,6 +139,7 @@ export default function TripOverview() {
   }
 
   const placesById = useMemo(() => new Map(places.map((p) => [p.id, p])), [places])
+  const countdown = trip ? tripCountdown(trip) : null
 
   async function changeStartDate(startDate: string) {
     if (!trip) return
@@ -181,6 +195,23 @@ export default function TripOverview() {
 
   function cancelDateChange() {
     setPendingDateChange(null)
+  }
+
+  async function saveSubtitle(value: string) {
+    if (!id) return
+    const trimmed = value.trim()
+    if (trimmed === (trip?.subtitle ?? '')) {
+      setSubtitleDraft(null)
+      return
+    }
+    setSubtitleError(null)
+    try {
+      await updateTripSubtitle({ tripId: id, subtitle: trimmed })
+      setSubtitleDraft(null)
+      await load()
+    } catch (e) {
+      setSubtitleError(String(e))
+    }
   }
 
   async function addDestination() {
@@ -276,34 +307,70 @@ export default function TripOverview() {
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           <>
-            <View style={styles.header}>
-              <Text
-                variant='bodyMedium'
-                size='label'
-                color={colors.soft}
-                onPress={() => router.back()}
-                style={{ padding: spacing.sm }}
-              >
-                ← Trips
-              </Text>
-              {reviewCount > 0 ? (
+            <View style={[styles.hero, { backgroundColor: colors.hero }]}>
+              <View style={styles.heroHeader}>
                 <Text
                   variant='bodyMedium'
                   size='label'
-                  color={colors.suggest}
-                  accessibilityLabel={`Review, ${reviewCount} item${reviewCount === 1 ? '' : 's'} need attention`}
-                  onPress={() => router.push({ pathname: '/trip/[id]/review', params: { id } })}
+                  color='rgba(255,255,255,0.85)'
+                  onPress={() => router.back()}
                   style={{ padding: spacing.sm }}
                 >
-                  Review · {reviewCount}
+                  ← Trips
                 </Text>
-              ) : null}
-            </View>
+                {reviewCount > 0 ? (
+                  <Text
+                    variant='bodyMedium'
+                    size='label'
+                    color={colors.booking}
+                    accessibilityLabel={`Review, ${reviewCount} item${reviewCount === 1 ? '' : 's'} need attention`}
+                    onPress={() => router.push({ pathname: '/trip/[id]/review', params: { id } })}
+                    style={{ padding: spacing.sm }}
+                  >
+                    Review · {reviewCount}
+                  </Text>
+                ) : null}
+              </View>
 
-            <View style={styles.titleBlock}>
-              <Text variant='display' size='h2'>
-                {trip?.title ?? ' '}
-              </Text>
+              <View style={styles.heroTop}>
+                <View style={{ flex: 1 }}>
+                  <Text variant='display' size='hero' color='#fff'>
+                    {trip?.title ?? ' '}
+                  </Text>
+                  <TextInput
+                    value={subtitleDraft ?? trip?.subtitle ?? ''}
+                    onChangeText={setSubtitleDraft}
+                    onBlur={() => saveSubtitle(subtitleDraft ?? trip?.subtitle ?? '')}
+                    placeholder='Add a description…'
+                    placeholderTextColor='rgba(255,255,255,0.55)'
+                    multiline
+                    style={styles.subtitleInput}
+                  />
+                  {subtitleError ? (
+                    <Text variant='bodySemibold' color='#fff' size='small' style={{ marginTop: spacing.xs }}>
+                      {subtitleError}
+                    </Text>
+                  ) : null}
+                </View>
+
+                {countdown ? (
+                  <View style={styles.countdown}>
+                    <Text variant='display' size='count' color={colors.booking}>
+                      {countdown.count}
+                    </Text>
+                    <Text size='label' color='rgba(255,255,255,0.8)'>
+                      {countdown.label}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              {days.length > 0 ? (
+                <View style={styles.heroStrip}>
+                  <DayStrip tripId={id ?? ''} days={days} destinations={destinations} />
+                  <DayStripLegend destinations={destinations} />
+                </View>
+              ) : null}
             </View>
 
             {provider.available && provider.supports('auditTrip') ? (
@@ -314,12 +381,6 @@ export default function TripOverview() {
                     {auditError}
                   </Text>
                 ) : null}
-              </View>
-            ) : null}
-
-            {days.length > 0 ? (
-              <View style={styles.timelineBlock}>
-                <TimelineStrip days={days} destinations={destinations} />
               </View>
             ) : null}
 
@@ -573,10 +634,20 @@ export default function TripOverview() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  header: { paddingHorizontal: spacing.md, paddingTop: spacing.lg },
-  titleBlock: { paddingHorizontal: spacing.lg, gap: spacing.hairline },
-  auditRow: { paddingHorizontal: spacing.lg, marginTop: spacing.sm, alignItems: 'flex-start' },
-  timelineBlock: { paddingHorizontal: spacing.lg, marginTop: spacing.sm, marginBottom: spacing.md },
+  hero: { marginHorizontal: -spacing.lg, paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.lg },
+  heroHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, marginTop: spacing.sm },
+  subtitleInput: {
+    fontFamily: fonts.body,
+    fontSize: type.small,
+    lineHeight: type.small * 1.4,
+    color: 'rgba(255,255,255,0.9)',
+    marginTop: spacing.xs,
+    padding: 0,
+  },
+  countdown: { alignItems: 'center' },
+  heroStrip: { marginTop: spacing.md },
+  auditRow: { paddingHorizontal: spacing.lg, marginTop: spacing.md, alignItems: 'flex-start' },
   panel: { marginBottom: spacing.lg, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },
   row: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   input: {

@@ -19,6 +19,13 @@ export function fromDateOnly(value: string): Date {
   return new Date(`${value}T00:00:00Z`)
 }
 
+/** Whole days from today until `date` (UTC calendar days, not 24h periods) -- negative once `date` is in the past. */
+export function daysUntil(date: string): number {
+  const msPerDay = 24 * 60 * 60 * 1000
+  const today = fromDateOnly(toDateOnly(new Date()))
+  return Math.round((fromDateOnly(date).getTime() - today.getTime()) / msPerDay)
+}
+
 /** Every date-only string from startDate to endDate, inclusive, in order. */
 export function enumerateDates(startDate: string, endDate: string): string[] {
   const dates: string[] = []

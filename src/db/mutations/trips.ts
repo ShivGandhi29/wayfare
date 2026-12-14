@@ -78,3 +78,15 @@ export async function updateTripDates(input: { tripId: string; startDate: string
 
   notifyLocalChange()
 }
+
+/** The description line shown under the title in the trip hero. */
+export async function updateTripSubtitle(input: { tripId: string; subtitle: string }): Promise<void> {
+  const subtitle = input.subtitle.trim() || null
+  const now = new Date().toISOString()
+  const db = await getDb()
+  await db.runAsync('UPDATE trips SET subtitle = ?, updated_at = ? WHERE id = ?', subtitle, now, input.tripId)
+
+  await enqueueMutation('trips', 'update', input.tripId, { subtitle })
+
+  notifyLocalChange()
+}

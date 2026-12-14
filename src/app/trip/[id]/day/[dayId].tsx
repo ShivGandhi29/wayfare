@@ -12,6 +12,7 @@ import {
   deleteDayItem,
   dismissSuggestion,
 } from '@/db/mutations/day-items'
+import { updateDayShortLabel } from '@/db/mutations/days'
 import { createPlace } from '@/db/mutations/places'
 import { type DaySlot, getDayItems, type LocalDayItemRow } from '@/db/queries/day-items'
 import { getDays, type LocalDayRow } from '@/db/queries/days'
@@ -20,7 +21,7 @@ import { getPlaces, type LocalPlaceRow, type PlaceCategory } from '@/db/queries/
 import { Button } from '@/design/button'
 import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
-import { minTouchTarget, radius, spacing } from '@/design/tokens'
+import { fonts, minTouchTarget, radius, spacing, type } from '@/design/tokens'
 import { useAuth } from '@/lib/auth-context'
 import { useSync, useTripSync } from '@/lib/sync-context'
 
@@ -206,6 +207,8 @@ export default function DayDetail() {
   const [addingSlot, setAddingSlot] = useState<DaySlot | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [drafting, setDrafting] = useState(false)
+  const [shortLabelDraft, setShortLabelDraft] = useState<string | null>(null)
+  const [shortLabelError, setShortLabelError] = useState<string | null>(null)
   const { provider } = useAiProvider()
 
   const load = useCallback(async () => {
@@ -351,6 +354,23 @@ export default function DayDetail() {
     }
   }
 
+  async function saveShortLabel(value: string) {
+    if (!day) return
+    const trimmed = value.trim()
+    if (trimmed === (day.short_label ?? '')) {
+      setShortLabelDraft(null)
+      return
+    }
+    setShortLabelError(null)
+    try {
+      await updateDayShortLabel(day.id, trimmed)
+      setShortLabelDraft(null)
+      await load()
+    } catch (e) {
+      setShortLabelError(String(e))
+    }
+  }
+
   async function draftThisDay() {
     if (!id || !dayId) return
     setError(null)
@@ -418,6 +438,19 @@ export default function DayDetail() {
               {destination.name}
             </Text>
           ) : null}
+          <TextInput
+            value={shortLabelDraft ?? day?.short_label ?? ''}
+            onChangeText={setShortLabelDraft}
+            onBlur={() => saveShortLabel(shortLabelDraft ?? day?.short_label ?? '')}
+            placeholder='Short label for the trip hero, e.g. "Arrive"'
+            placeholderTextColor={colors.soft}
+            style={[styles.shortLabelInput, { color: colors.ink }]}
+          />
+          {shortLabelError ? (
+            <Text color={colors.blocker} size='small'>
+              {shortLabelError}
+            </Text>
+          ) : null}
         </View>
 
         {provider.available && provider.supports('draftDay') ? (
@@ -456,6 +489,12 @@ const styles = StyleSheet.create({
     borderLeftWidth: 4,
     paddingLeft: spacing.md,
     gap: spacing.hairline,
+  },
+  shortLabelInput: {
+    fontFamily: fonts.body,
+    fontSize: type.small,
+    marginTop: spacing.xs,
+    padding: 0,
   },
   draftRow: { paddingHorizontal: spacing.lg, marginBottom: spacing.sm, alignItems: 'flex-start' },
   list: { paddingBottom: spacing.xl, gap: spacing.sm },
