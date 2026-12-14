@@ -393,13 +393,18 @@ export default function TripOverview() {
           </View>
 
           {trip ? (
-            <View style={styles.datesCard}>
-              <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
+            <View style={styles.datesRow}>
+              <Text
+                variant='bodyMedium'
+                size='label'
+                color='rgba(255,255,255,0.85)'
+                style={{ marginBottom: spacing.sm }}
+              >
                 Trip dates
               </Text>
               <View style={styles.row}>
                 <View style={{ flex: 1 }}>
-                  <DateField label='Start' value={trip.start_date} onChange={changeStartDate} />
+                  <DateField label='Start' value={trip.start_date} onChange={changeStartDate} inverted />
                 </View>
                 <View style={{ flex: 1 }}>
                   <DateField
@@ -407,17 +412,18 @@ export default function TripOverview() {
                     value={trip.end_date}
                     onChange={changeEndDate}
                     minimumDate={trip.start_date}
+                    inverted
                   />
                 </View>
               </View>
               {datesError ? (
-                <Text color={colors.blocker} size='small' style={{ marginTop: spacing.sm }}>
+                <Text variant='bodySemibold' color='#fff' size='small' style={{ marginTop: spacing.sm }}>
                   {datesError}
                 </Text>
               ) : null}
 
               {pendingDateChange ? (
-                <View style={[styles.confirm, { borderColor: colors.blocker }]}>
+                <View style={[styles.confirm, { borderColor: colors.line, backgroundColor: '#fff' }]}>
                   <Text size='small'>
                     {riskyDays.length === 1
                       ? 'This range drops a day that already has something on it:'
@@ -706,12 +712,7 @@ const styles = StyleSheet.create({
     padding: 0,
   },
   countdown: { alignItems: 'center' },
-  datesCard: {
-    marginTop: spacing.md,
-    padding: spacing.md,
-    borderRadius: radius.panel,
-    backgroundColor: '#fff',
-  },
+  datesRow: { marginTop: spacing.md },
   heroStrip: { marginTop: spacing.md },
   auditRow: { paddingHorizontal: spacing.lg, marginTop: spacing.md, alignItems: 'flex-start' },
   panel: { marginBottom: spacing.lg, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },

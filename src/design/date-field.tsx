@@ -15,6 +15,8 @@ type Props = {
   onChange: (date: string) => void
   minimumDate?: string
   error?: string | null
+  /** For placement on a dark/colored background (the trip hero) -- white text, translucent fill, no hardcoded light-theme colors. Only affects the label and Android's own trigger button; iOS's compact picker is a system control Expo doesn't expose a tint for. */
+  inverted?: boolean
 }
 
 /**
@@ -36,20 +38,34 @@ type Props = {
  * used to, left Android with no unmount signal to close on, which is why
  * the popup never closed.
  */
-export function DateField({ label, value, onChange, minimumDate, error }: Props) {
+export function DateField({ label, value, onChange, minimumDate, error, inverted }: Props) {
   const { colors } = useAppTheme()
   const [showPicker, setShowPicker] = useState(false)
   const dateValue = value ? fromDateOnly(value) : new Date()
 
   return (
     <View>
-      <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.xs }}>
+      <Text
+        variant='bodyMedium'
+        size='label'
+        color={inverted ? 'rgba(255,255,255,0.85)' : undefined}
+        style={{ marginBottom: spacing.xs }}
+      >
         {label}
       </Text>
       {Platform.OS === 'android' ? (
         <>
-          <Pressable onPress={() => setShowPicker(true)} style={[styles.trigger, { borderColor: colors.line }]}>
-            <Text color={colors.ink}>{dateValue.toLocaleDateString()}</Text>
+          <Pressable
+            onPress={() => setShowPicker(true)}
+            style={[
+              styles.trigger,
+              {
+                borderColor: inverted ? 'rgba(255,255,255,0.3)' : colors.line,
+                backgroundColor: inverted ? 'rgba(255,255,255,0.12)' : 'transparent',
+              },
+            ]}
+          >
+            <Text color={inverted ? '#fff' : colors.ink}>{dateValue.toLocaleDateString()}</Text>
           </Pressable>
           {showPicker ? (
             <DateTimePicker
