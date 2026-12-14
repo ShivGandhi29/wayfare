@@ -18,11 +18,13 @@ const ALL_COUNTRIES: CountryEntry[] = getCountries()
 
 const COUNTRY_NAME_BY_CODE = new Map(ALL_COUNTRIES.map((c) => [c.shortName, c.name]))
 
-// Each country's biggest cities by real population (see
-// scripts/generate-city-data.js), ~60KB total -- small enough to search
-// instantly without waiting for a country to be picked first. Capitals are
-// searched separately below since a capital isn't always one of its
-// country's biggest cities (Canberra, Naypyidaw, Washington D.C.).
+// Each country's top 50 cities by real population (see
+// scripts/generate-city-data.js), ~150KB total -- small enough to search
+// instantly without waiting for a country to be picked first, and matches the
+// per-country suggestion cap so nothing offered there is a dead end to search
+// for directly. Capitals are searched separately below since a capital isn't
+// always one of its country's biggest cities (Canberra, Naypyidaw,
+// Washington D.C.).
 const TOP_CITIES: { cityName: string; countryCode: string; countryName: string }[] = (topCitiesRaw as [string, string][]).map(
   ([cityName, countryCode]) => ({ cityName, countryCode, countryName: COUNTRY_NAME_BY_CODE.get(countryCode) ?? countryCode })
 )

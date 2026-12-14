@@ -9,8 +9,10 @@ const path = require('path')
 const CAP_PER_COUNTRY = 50
 // How many of each country's biggest cities are eagerly searchable by name
 // before picking that country -- catches major non-capital cities (Chongqing,
-// Shanghai, Sydney, São Paulo) that a capital-only index would miss.
-const TOP_CITIES_PER_COUNTRY = 15
+// Shanghai, Sydney, São Paulo) that a capital-only index would miss. Matches
+// CAP_PER_COUNTRY so anything offered as a post-pick suggestion (e.g. Foshan,
+// #25 in China) is just as directly typeable, not a dead end.
+const TOP_CITIES_PER_COUNTRY = CAP_PER_COUNTRY
 const OUT_DIR = path.join(__dirname, '../src/data/cities-by-country')
 const LOADER_PATH = path.join(__dirname, '../src/lib/city-data/country-loaders.generated.ts')
 const TOP_CITIES_PATH = path.join(__dirname, '../src/data/top-cities.json')
