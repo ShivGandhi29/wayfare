@@ -28,4 +28,7 @@ export const NullProvider: AiProvider = {
   askTrip: () => {
     throw new AiUnavailableError()
   },
+  generateTrip: () => {
+    throw new AiUnavailableError()
+  },
 }

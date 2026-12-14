@@ -1,8 +1,17 @@
 import { Platform } from 'react-native'
 
+import { toDateOnly } from '@/lib/dates'
+
 import { ASK_TRIP_SYSTEM_PROMPT } from '../capabilities/ask-trip'
 import { AUDIT_TRIP_SYSTEM_PROMPT, AuditTripOutputSchema } from '../capabilities/audit-trip'
 import { buildDraftDayRequest, DRAFT_DAY_SYSTEM_PROMPT, DraftDayOutputSchema, sanitizeDraftDaySuggestions } from '../capabilities/draft-day'
+import {
+  buildGenerateTripContext,
+  buildGenerateTripUserMessage,
+  GENERATE_TRIP_SYSTEM_PROMPT,
+  GenerateTripOutputSchema,
+  type GeneratedTrip,
+} from '../capabilities/generate-trip'
 import { serializeTrip } from '../context'
 import { AiNotImplementedError } from '../errors'
 import type { AiCapability, AiProvider, DayItemDraft, DraftDayInput, KeyVerification, TripContext, TripFlag } from '../types'
@@ -84,6 +93,19 @@ async function askTrip(apiKey: string, input: { question: string; ctx: TripConte
   return text
 }
 
+async function generateTrip(apiKey: string, input: { description: string }): Promise<GeneratedTrip> {
+  const { data } = await runClaudeStructuredRequest({
+    apiKey,
+    capability: 'generateTrip',
+    systemPrompt: GENERATE_TRIP_SYSTEM_PROMPT,
+    cachedContext: buildGenerateTripContext(toDateOnly(new Date())),
+    userMessage: buildGenerateTripUserMessage(input.description),
+    schema: GenerateTripOutputSchema,
+    enableWebSearch: false,
+  })
+  return data
+}
+
 export function createClaudeProvider(apiKey: string): AiProvider {
   function notImplemented(capability: AiCapability): never {
     throw new AiNotImplementedError(capability)
@@ -92,12 +114,14 @@ export function createClaudeProvider(apiKey: string): AiProvider {
   return {
     id: 'claude',
     available: true,
-    supports: (capability) => capability === 'auditTrip' || capability === 'draftDay' || capability === 'askTrip',
+    supports: (capability) =>
+      capability === 'auditTrip' || capability === 'draftDay' || capability === 'askTrip' || capability === 'generateTrip',
     auditTrip: (ctx) => auditTrip(apiKey, ctx),
     draftDay: (input) => draftDay(apiKey, input),
     parseBooking: () => notImplemented('parseBooking'),
     enrichPlace: () => notImplemented('enrichPlace'),
     draftChecklist: () => notImplemented('draftChecklist'),
     askTrip: (input, onDelta) => askTrip(apiKey, input, onDelta),
+    generateTrip: (input) => generateTrip(apiKey, input),
   }
 }

@@ -1,5 +1,6 @@
 import type { AuditFlag } from './capabilities/audit-trip'
 import type { DayItemSuggestion } from './capabilities/draft-day'
+import type { GeneratedTrip } from './capabilities/generate-trip'
 
 /**
  * The provider boundary (docs/ai-layer.md). Nothing outside src/ai/ should
@@ -14,7 +15,14 @@ import type { DayItemSuggestion } from './capabilities/draft-day'
  */
 export type AiProviderId = 'claude' | 'openai' | 'gemini'
 
-export type AiCapability = 'auditTrip' | 'draftDay' | 'parseBooking' | 'enrichPlace' | 'draftChecklist' | 'askTrip'
+export type AiCapability =
+  | 'auditTrip'
+  | 'draftDay'
+  | 'parseBooking'
+  | 'enrichPlace'
+  | 'draftChecklist'
+  | 'askTrip'
+  | 'generateTrip'
 
 export type TripContext = { tripId: string }
 export type TripFlag = AuditFlag
@@ -36,6 +44,7 @@ export interface AiProvider {
   enrichPlace(input: { name: string; destination: string }): Promise<PlaceDraft>
   draftChecklist(ctx: TripContext): Promise<ChecklistDraft[]>
   askTrip(input: { question: string; ctx: TripContext }, onDelta: (s: string) => void): Promise<string>
+  generateTrip(input: { description: string }): Promise<GeneratedTrip>
 }
 
 export type KeyVerification = { ok: true } | { ok: false; reason: 'invalid' | 'no-billing' | 'network'; message: string }

@@ -7,6 +7,7 @@ import { createTrip as createLocalTrip } from '@/db/mutations/trips'
 import { getTrips, type LocalTripRow } from '@/db/queries/trips'
 import { pullTrips } from '@/db/sync'
 import { Button } from '@/design/button'
+import { GenerateTripButton } from '@/design/generate-trip'
 import { SyncIndicator } from '@/design/sync-indicator'
 import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
@@ -169,6 +170,8 @@ export default function Trips() {
           </Pressable>
         )}
       />
+
+      <GenerateTripButton />
     </SafeAreaView>
   )
 }
