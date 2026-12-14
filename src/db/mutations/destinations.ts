@@ -11,6 +11,8 @@ export type CreateDestinationInput = {
   tripId: string
   name: string
   countryCode?: string | null
+  /** Set to another destination's id to nest this one as a city under that country. */
+  parentId?: string | null
   createdBy: string
 }
 
@@ -34,14 +36,16 @@ export async function createDestination(input: CreateDestinationInput): Promise<
   const accent = destinationAccents[existing.length % destinationAccents.length]
   const sort = nextSortKey(existing.length > 0 ? existing[existing.length - 1].sort : null)
   const countryCode = input.countryCode || null
+  const parentId = input.parentId || null
 
   await db.runAsync(
-    'INSERT INTO destinations (id, trip_id, name, local_name, accent, country_code, sort, updated_at, deleted_at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, NULL)',
+    'INSERT INTO destinations (id, trip_id, name, local_name, accent, country_code, parent_id, sort, updated_at, deleted_at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, NULL)',
     id,
     input.tripId,
     input.name,
     accent,
     countryCode,
+    parentId,
     sort,
     now
   )
@@ -52,6 +56,7 @@ export async function createDestination(input: CreateDestinationInput): Promise<
     name: input.name,
     accent,
     country_code: countryCode,
+    parent_id: parentId,
     sort,
     created_by: input.createdBy,
   })

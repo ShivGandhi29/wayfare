@@ -23,7 +23,22 @@ import { generateTripName } from '@/lib/trip-naming'
 import { supabase } from '@/lib/supabase'
 import { useSync } from '@/lib/sync-context'
 
-type PendingDestination = DestinationSelection & { id: string }
+type PendingCity = { id: string; name: string }
+type PendingCountry = { id: string; countryCode: string; countryName: string; cities: PendingCity[] }
+
+/**
+ * The trip-naming rules only need a flat list of {name, countryCode,
+ * countryName} -- a bare country contributes its own name, a country with
+ * cities contributes one entry per city (the country is implied), same as
+ * the flat shape this screen used before countries/cities were grouped.
+ */
+function flattenForNaming(countries: PendingCountry[]) {
+  return countries.flatMap((country) =>
+    country.cities.length === 0
+      ? [{ name: country.countryName, countryCode: country.countryCode, countryName: country.countryName }]
+      : country.cities.map((city) => ({ name: city.name, countryCode: country.countryCode, countryName: country.countryName }))
+  )
+}
 
 export default function Trips() {
   const { colors } = useAppTheme()
@@ -32,7 +47,7 @@ export default function Trips() {
   const [trips, setTrips] = useState<LocalTripRow[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [pendingDestinations, setPendingDestinations] = useState<PendingDestination[]>([])
+  const [pendingCountries, setPendingCountries] = useState<PendingCountry[]>([])
   const [highlightedId, setHighlightedId] = useState<string | null>(null)
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   // null while the name is still following the destinations (and dates) the
@@ -46,10 +61,10 @@ export default function Trips() {
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const generatedName = generateTripName(pendingDestinations, startDate)
+  const generatedName = generateTripName(flattenForNaming(pendingCountries), startDate)
   const displayedName = customName ?? generatedName
   const datesInvalid = Boolean(startDate && endDate && endDate < startDate)
-  const canCreate = pendingDestinations.length > 0 && !datesInvalid
+  const canCreate = pendingCountries.length > 0 && !datesInvalid
 
   const loadTrips = useCallback(async () => {
     try {
@@ -89,44 +104,59 @@ export default function Trips() {
     highlightTimer.current = setTimeout(() => setHighlightedId((current) => (current === id ? null : current)), 900)
   }
 
+  // Every destination is a country, with any picked cities nested under it --
+  // picking a city never replaces its country; it just adds a sub-entry, and
+  // a bare city pick (no country chosen yet) implicitly creates that
+  // country's entry to nest under.
   function addPendingDestination(selection: DestinationSelection) {
-    if (selection.level === 'city') {
-      const duplicate = pendingDestinations.find(
-        (d) => d.level === 'city' && d.countryCode === selection.countryCode && d.name.toLowerCase() === selection.name.toLowerCase()
-      )
-      if (duplicate) {
-        flashHighlight(duplicate.id)
+    const country = pendingCountries.find((c) => c.countryCode === selection.countryCode)
+
+    if (selection.level === 'country') {
+      if (country) {
+        flashHighlight(country.id)
         return
       }
-
-      // A city in a country already represented only at the country level
-      // implies that country -- replace the bare entry rather than listing
-      // both (further cities in the same country just add alongside it).
-      const countryLevel = pendingDestinations.find((d) => d.level === 'country' && d.countryCode === selection.countryCode)
-      if (countryLevel) {
-        setPendingDestinations((prev) => prev.map((d) => (d.id === countryLevel.id ? { ...selection, id: d.id } : d)))
-        return
-      }
-
-      setPendingDestinations((prev) => [...prev, { ...selection, id: uuid() }])
+      setPendingCountries((prev) => [
+        ...prev,
+        { id: uuid(), countryCode: selection.countryCode, countryName: selection.countryName, cities: [] },
+      ])
       return
     }
 
-    const existing = pendingDestinations.find((d) => d.countryCode === selection.countryCode)
-    if (existing) {
-      flashHighlight(existing.id)
+    if (!country) {
+      const cityId = uuid()
+      setPendingCountries((prev) => [
+        ...prev,
+        {
+          id: uuid(),
+          countryCode: selection.countryCode,
+          countryName: selection.countryName,
+          cities: [{ id: cityId, name: selection.name }],
+        },
+      ])
       return
     }
-    setPendingDestinations((prev) => [...prev, { ...selection, id: uuid() }])
+
+    const duplicate = country.cities.find((city) => city.name.toLowerCase() === selection.name.toLowerCase())
+    if (duplicate) {
+      flashHighlight(duplicate.id)
+      return
+    }
+    setPendingCountries((prev) =>
+      prev.map((c) => (c.id === country.id ? { ...c, cities: [...c.cities, { id: uuid(), name: selection.name }] } : c))
+    )
   }
 
+  /** Removes a whole country (and its nested cities) if `id` matches one, otherwise just the one city it matches. */
   function removePendingDestination(id: string) {
-    setPendingDestinations((prev) => prev.filter((d) => d.id !== id))
+    setPendingCountries((prev) =>
+      prev.filter((c) => c.id !== id).map((c) => ({ ...c, cities: c.cities.filter((city) => city.id !== id) }))
+    )
   }
 
-  function moveDestination(id: string, direction: -1 | 1) {
-    setPendingDestinations((prev) => {
-      const index = prev.findIndex((d) => d.id === id)
+  function moveCountry(id: string, direction: -1 | 1) {
+    setPendingCountries((prev) => {
+      const index = prev.findIndex((c) => c.id === id)
       const target = index + direction
       if (index === -1 || target < 0 || target >= prev.length) return prev
       const next = [...prev]
@@ -135,9 +165,23 @@ export default function Trips() {
     })
   }
 
+  function moveCity(countryId: string, cityId: string, direction: -1 | 1) {
+    setPendingCountries((prev) =>
+      prev.map((c) => {
+        if (c.id !== countryId) return c
+        const index = c.cities.findIndex((city) => city.id === cityId)
+        const target = index + direction
+        if (index === -1 || target < 0 || target >= c.cities.length) return c
+        const cities = [...c.cities]
+        ;[cities[index], cities[target]] = [cities[target], cities[index]]
+        return { ...c, cities }
+      })
+    )
+  }
+
   async function createTrip() {
     if (!session?.user || !canCreate) return
-    const title = (customName ?? '').trim() || generateTripName(pendingDestinations, startDate)
+    const title = (customName ?? '').trim() || generateTripName(flattenForNaming(pendingCountries), startDate)
     if (!title) return
     setError(null)
     setCreating(true)
@@ -149,15 +193,24 @@ export default function Trips() {
 
     try {
       const id = await createLocalTrip({ title, startDate: start, endDate: end, ownerId: session.user.id })
-      for (const destination of pendingDestinations) {
-        await createDestination({
+      for (const country of pendingCountries) {
+        const countryId = await createDestination({
           tripId: id,
-          name: destination.name,
-          countryCode: destination.countryCode,
+          name: country.countryName,
+          countryCode: country.countryCode,
           createdBy: session.user.id,
         })
+        for (const city of country.cities) {
+          await createDestination({
+            tripId: id,
+            name: city.name,
+            countryCode: country.countryCode,
+            parentId: countryId,
+            createdBy: session.user.id,
+          })
+        }
       }
-      setPendingDestinations([])
+      setPendingCountries([])
       setCustomName(null)
       setStartDate(null)
       setEndDate(null)
@@ -212,57 +265,102 @@ export default function Trips() {
         </Text>
         <DestinationSearchField
           onAdd={addPendingDestination}
-          placeholder={pendingDestinations.length === 0 ? 'Search a city or country' : 'Add another place'}
-          autoFocus={pendingDestinations.length === 0}
+          placeholder={pendingCountries.length === 0 ? 'Search a city or country' : 'Add another place'}
+          autoFocus={pendingCountries.length === 0}
         />
 
-        {pendingDestinations.length > 0 ? (
+        {pendingCountries.length > 0 ? (
           <>
             <View style={{ marginTop: spacing.sm }}>
-              {pendingDestinations.map((destination, index) => (
-                <View
-                  key={destination.id}
-                  style={[
-                    styles.destinationRow,
-                    { borderColor: colors.line },
-                    highlightedId === destination.id ? { borderColor: colors.red, backgroundColor: colors.panel } : null,
-                  ]}
-                >
+              {pendingCountries.map((country, countryIndex) => (
+                <View key={country.id}>
                   <View
-                    style={[styles.chipDot, { backgroundColor: destinationAccents[index % destinationAccents.length] }]}
-                  />
-                  <Text size='body' style={{ flex: 1 }} numberOfLines={1}>
-                    {destination.name}
-                  </Text>
-                  <Pressable
-                    accessibilityRole='button'
-                    accessibilityLabel={`Move ${destination.name} earlier`}
-                    hitSlop={8}
-                    disabled={index === 0}
-                    onPress={() => moveDestination(destination.id, -1)}
-                    style={{ padding: spacing.xs, opacity: index === 0 ? 0.3 : 1 }}
+                    style={[
+                      styles.destinationRow,
+                      { borderColor: colors.line },
+                      highlightedId === country.id ? { borderColor: colors.red, backgroundColor: colors.panel } : null,
+                    ]}
                   >
-                    <Ionicons name='chevron-up' size={18} color={colors.soft} />
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole='button'
-                    accessibilityLabel={`Move ${destination.name} later`}
-                    hitSlop={8}
-                    disabled={index === pendingDestinations.length - 1}
-                    onPress={() => moveDestination(destination.id, 1)}
-                    style={{ padding: spacing.xs, opacity: index === pendingDestinations.length - 1 ? 0.3 : 1 }}
-                  >
-                    <Ionicons name='chevron-down' size={18} color={colors.soft} />
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole='button'
-                    accessibilityLabel={`Remove ${destination.name}`}
-                    hitSlop={8}
-                    onPress={() => removePendingDestination(destination.id)}
-                    style={{ padding: spacing.xs }}
-                  >
-                    <Ionicons name='close' size={18} color={colors.soft} />
-                  </Pressable>
+                    <View
+                      style={[styles.chipDot, { backgroundColor: destinationAccents[countryIndex % destinationAccents.length] }]}
+                    />
+                    <Text size='body' style={{ flex: 1 }} numberOfLines={1}>
+                      {country.countryName}
+                    </Text>
+                    <Pressable
+                      accessibilityRole='button'
+                      accessibilityLabel={`Move ${country.countryName} earlier`}
+                      hitSlop={8}
+                      disabled={countryIndex === 0}
+                      onPress={() => moveCountry(country.id, -1)}
+                      style={{ padding: spacing.xs, opacity: countryIndex === 0 ? 0.3 : 1 }}
+                    >
+                      <Ionicons name='chevron-up' size={18} color={colors.soft} />
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole='button'
+                      accessibilityLabel={`Move ${country.countryName} later`}
+                      hitSlop={8}
+                      disabled={countryIndex === pendingCountries.length - 1}
+                      onPress={() => moveCountry(country.id, 1)}
+                      style={{ padding: spacing.xs, opacity: countryIndex === pendingCountries.length - 1 ? 0.3 : 1 }}
+                    >
+                      <Ionicons name='chevron-down' size={18} color={colors.soft} />
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole='button'
+                      accessibilityLabel={`Remove ${country.countryName}`}
+                      hitSlop={8}
+                      onPress={() => removePendingDestination(country.id)}
+                      style={{ padding: spacing.xs }}
+                    >
+                      <Ionicons name='close' size={18} color={colors.soft} />
+                    </Pressable>
+                  </View>
+
+                  {country.cities.map((city, cityIndex) => (
+                    <View
+                      key={city.id}
+                      style={[
+                        styles.cityRow,
+                        { borderColor: colors.line },
+                        highlightedId === city.id ? { borderColor: colors.red, backgroundColor: colors.panel } : null,
+                      ]}
+                    >
+                      <Text size='small' style={{ flex: 1 }} numberOfLines={1}>
+                        {city.name}
+                      </Text>
+                      <Pressable
+                        accessibilityRole='button'
+                        accessibilityLabel={`Move ${city.name} earlier`}
+                        hitSlop={8}
+                        disabled={cityIndex === 0}
+                        onPress={() => moveCity(country.id, city.id, -1)}
+                        style={{ padding: spacing.xs, opacity: cityIndex === 0 ? 0.3 : 1 }}
+                      >
+                        <Ionicons name='chevron-up' size={16} color={colors.soft} />
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole='button'
+                        accessibilityLabel={`Move ${city.name} later`}
+                        hitSlop={8}
+                        disabled={cityIndex === country.cities.length - 1}
+                        onPress={() => moveCity(country.id, city.id, 1)}
+                        style={{ padding: spacing.xs, opacity: cityIndex === country.cities.length - 1 ? 0.3 : 1 }}
+                      >
+                        <Ionicons name='chevron-down' size={16} color={colors.soft} />
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole='button'
+                        accessibilityLabel={`Remove ${city.name}`}
+                        hitSlop={8}
+                        onPress={() => removePendingDestination(city.id)}
+                        style={{ padding: spacing.xs }}
+                      >
+                        <Ionicons name='close' size={16} color={colors.soft} />
+                      </Pressable>
+                    </View>
+                  ))}
                 </View>
               ))}
             </View>
@@ -396,6 +494,17 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   chipDot: { width: 8, height: 8, borderRadius: 4 },
+  cityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginLeft: spacing.lg,
+    paddingHorizontal: spacing.sm,
+    borderWidth: 1,
+    borderRadius: radius.card,
+    minHeight: minTouchTarget - 8,
+    marginBottom: spacing.xs,
+  },
   input: {
     minHeight: 44,
     borderWidth: 1,

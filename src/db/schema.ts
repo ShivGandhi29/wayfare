@@ -151,6 +151,12 @@ export async function migrate(db: SQLiteDatabase) {
     await db.execAsync('ALTER TABLE destinations ADD COLUMN country_code TEXT')
   }
 
+  // Set on a city nested under a country destination; null on the country
+  // row itself. Same ADD-COLUMN-if-missing pattern as country_code above.
+  if (!destinationColumns.some((c) => c.name === 'parent_id')) {
+    await db.execAsync('ALTER TABLE destinations ADD COLUMN parent_id TEXT')
+  }
+
   // Unconditional and idempotent -- runs on every launch regardless of
   // user_version, so a table always gets created the moment this code
   // exists on a device, no matter what version number that device already

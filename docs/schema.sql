@@ -81,6 +81,7 @@ create table trip_invites (
 create table destinations (
   id           uuid primary key,
   trip_id      uuid not null references trips on delete cascade,
+  parent_id    uuid references destinations on delete cascade,  -- set on a city nested under a country destination; null on the country row itself
   name         text not null,
   local_name   text,
   accent       text not null,            -- hex, drives day cards, pins, timeline
