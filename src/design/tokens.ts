@@ -121,3 +121,11 @@ export const radius = {
 } as const
 
 export const minTouchTarget = 44
+
+/**
+ * Below `sidebar`, trip navigation is the bottom tab bar; at or above it
+ * (tablet portrait and up), it switches to a left-hand sidebar instead.
+ */
+export const breakpoints = {
+  sidebar: 768,
+} as const
