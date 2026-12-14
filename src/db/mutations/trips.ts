@@ -79,6 +79,29 @@ export async function updateTripDates(input: { tripId: string; startDate: string
   notifyLocalChange()
 }
 
+/** Thrown when a trip title is blank -- unlike subtitle, title is not-null in the schema. */
+export class EmptyTripTitleError extends Error {
+  constructor() {
+    super('Trip name cannot be empty.')
+  }
+}
+
+/** The big heading at the top of the trip hero. */
+export async function updateTripTitle(input: { tripId: string; title: string }): Promise<void> {
+  const title = input.title.trim()
+  if (!title) {
+    throw new EmptyTripTitleError()
+  }
+
+  const now = new Date().toISOString()
+  const db = await getDb()
+  await db.runAsync('UPDATE trips SET title = ?, updated_at = ? WHERE id = ?', title, now, input.tripId)
+
+  await enqueueMutation('trips', 'update', input.tripId, { title })
+
+  notifyLocalChange()
+}
+
 /** The description line shown under the title in the trip hero. */
 export async function updateTripSubtitle(input: { tripId: string; subtitle: string }): Promise<void> {
   const subtitle = input.subtitle.trim() || null

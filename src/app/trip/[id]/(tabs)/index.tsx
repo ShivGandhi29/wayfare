@@ -10,7 +10,7 @@ import { applyDaySync, type DaySyncPlan, hasDayContent, planDaySync } from '@/db
 import { createDestination } from '@/db/mutations/destinations'
 import { createFlag } from '@/db/mutations/flags'
 import { createIdea, deleteIdea } from '@/db/mutations/ideas'
-import { InvalidDateRangeError, updateTripDates, updateTripSubtitle } from '@/db/mutations/trips'
+import { EmptyTripTitleError, InvalidDateRangeError, updateTripDates, updateTripSubtitle, updateTripTitle } from '@/db/mutations/trips'
 import { getDays, type LocalDayRow } from '@/db/queries/days'
 import { getDayItems, getSuggestedDayItems, type DaySlot, type LocalDayItemRow } from '@/db/queries/day-items'
 import { getDestinations, type LocalDestinationRow } from '@/db/queries/destinations'
@@ -81,6 +81,9 @@ export default function TripOverview() {
 
   const [auditing, setAuditing] = useState(false)
   const [auditError, setAuditError] = useState<string | null>(null)
+
+  const [titleDraft, setTitleDraft] = useState<string | null>(null)
+  const [titleError, setTitleError] = useState<string | null>(null)
 
   const [subtitleDraft, setSubtitleDraft] = useState<string | null>(null)
   const [subtitleError, setSubtitleError] = useState<string | null>(null)
@@ -219,6 +222,23 @@ export default function TripOverview() {
 
   function cancelDateChange() {
     setPendingDateChange(null)
+  }
+
+  async function saveTitle(value: string) {
+    if (!id) return
+    const trimmed = value.trim()
+    if (trimmed === (trip?.title ?? '')) {
+      setTitleDraft(null)
+      return
+    }
+    setTitleError(null)
+    try {
+      await updateTripTitle({ tripId: id, title: trimmed })
+      setTitleDraft(null)
+      await load()
+    } catch (e) {
+      setTitleError(e instanceof EmptyTripTitleError ? e.message : String(e))
+    }
   }
 
   async function saveSubtitle(value: string) {
@@ -370,9 +390,20 @@ export default function TripOverview() {
 
           <View style={styles.heroTop}>
             <View style={{ flex: 1 }}>
-              <Text variant='display' size='hero' color='#fff'>
-                {trip?.title ?? ' '}
-              </Text>
+              <TextInput
+                value={titleDraft ?? trip?.title ?? ''}
+                onChangeText={setTitleDraft}
+                onBlur={() => saveTitle(titleDraft ?? trip?.title ?? '')}
+                placeholder='Trip name'
+                placeholderTextColor='rgba(255,255,255,0.55)'
+                multiline
+                style={styles.titleInput}
+              />
+              {titleError ? (
+                <Text variant='bodySemibold' color='#fff' size='small' style={{ marginTop: spacing.xs }}>
+                  {titleError}
+                </Text>
+              ) : null}
               <TextInput
                 value={subtitleDraft ?? trip?.subtitle ?? ''}
                 onChangeText={setSubtitleDraft}
@@ -684,6 +715,13 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.3)',
   },
   heroTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, marginTop: spacing.sm },
+  titleInput: {
+    fontFamily: fonts.display,
+    fontSize: type.hero,
+    lineHeight: type.hero * 1.05,
+    color: '#fff',
+    padding: 0,
+  },
   subtitleInput: {
     fontFamily: fonts.body,
     fontSize: type.small,
