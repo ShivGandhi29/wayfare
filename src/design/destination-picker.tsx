@@ -9,7 +9,7 @@ import { Text } from './text'
 import { useAppTheme } from './theme'
 import { minTouchTarget, radius, spacing } from './tokens'
 
-export type DestinationSelection = { name: string; countryCode: string | null }
+export type DestinationSelection = { name: string; countryCode: string; countryName: string }
 
 type Props = {
   onAdd: (selection: DestinationSelection) => void
@@ -159,7 +159,7 @@ export function DestinationPicker({ onAdd, adding }: Props) {
   function submit() {
     if (!country) return
     const name = city ?? state ?? countryName(country)
-    onAdd({ name, countryCode: country.cca2 })
+    onAdd({ name, countryCode: country.cca2, countryName: countryName(country) })
     setCountry(null)
     setState(null)
     setCity(null)
