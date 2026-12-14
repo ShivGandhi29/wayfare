@@ -17,6 +17,7 @@ import { CapabilityError } from '@/ai/capability-error'
 import { materializeGeneratedTrip } from '@/ai/capabilities/generate-trip'
 import { useAuth } from '@/lib/auth-context'
 
+import { AiConnectPrompt } from './ai-connect-prompt'
 import { Button } from './button'
 import { Text } from './text'
 import { useAppTheme } from './theme'
@@ -33,20 +34,25 @@ const EXAMPLES = [
  * (design/ask-wayfare.tsx), this one has nowhere to navigate to until the
  * trip actually exists, so the sheet stays open and shows its own loading
  * state through generateTrip() + materializeGeneratedTrip() rather than
- * closing immediately on submit.
+ * closing immediately on submit. Always visible, even with no AI provider
+ * connected -- see AiConnectPrompt.
  */
 export function GenerateTripButton() {
   const { colors } = useAppTheme()
   const { provider } = useAiProvider()
   const { session } = useAuth()
   const ownerId = session?.user?.id ?? null
+  const ready = provider.available && provider.supports('generateTrip')
 
   const [visible, setVisible] = useState(false)
+  const [connectVisible, setConnectVisible] = useState(false)
   const [description, setDescription] = useState('')
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  if (!ownerId || !provider.available || !provider.supports('generateTrip')) return null
+  // Only a genuinely signed-out state (not just "no provider yet") hides the
+  // button outright -- there's no owner to create the trip under at all.
+  if (!ownerId) return null
 
   function close() {
     if (creating) return
@@ -78,7 +84,7 @@ export function GenerateTripButton() {
       <Pressable
         accessibilityRole='button'
         accessibilityLabel='Create a trip with AI'
-        onPress={() => setVisible(true)}
+        onPress={() => (ready ? setVisible(true) : setConnectVisible(true))}
         style={[styles.button, { backgroundColor: colors.red }]}
       >
         <Ionicons name='sparkles' size={16} color='#fff' />
@@ -86,6 +92,8 @@ export function GenerateTripButton() {
           Create with AI
         </Text>
       </Pressable>
+
+      <AiConnectPrompt visible={connectVisible} onClose={() => setConnectVisible(false)} feature='Create with AI' />
 
       <Modal visible={visible} transparent animationType='slide' onRequestClose={close}>
         <KeyboardAvoidingView style={styles.modalRoot} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>

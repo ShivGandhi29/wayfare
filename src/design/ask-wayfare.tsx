@@ -12,6 +12,9 @@ import {
 } from 'react-native'
 import { router } from 'expo-router'
 
+import { useAiProvider } from '@/ai/registry'
+
+import { AiConnectPrompt } from './ai-connect-prompt'
 import { Button } from './button'
 import { Text } from './text'
 import { useAppTheme } from './theme'
@@ -22,17 +25,24 @@ const SUGGESTIONS = ["What's still unplanned?", "What's free this week?", 'Sugge
 type Props = { tripId: string }
 
 /**
- * The floating "Ask Wayfare" entry point, shared across every tab of a trip
- * (rendered once in the tabs layout, not per-screen) so it stays pinned to
- * whichever tab is open. Tapping it opens a compose sheet rather than
- * jumping straight to the ask screen -- the suggested-question chips here
- * are meant to get someone asking faster than typing from scratch. The
- * actual question+answer exchange still happens on ask.tsx; this sheet only
- * hands it a question (typed or picked) and opens it.
+ * The floating "Ask Wayfare" entry point, shared across every screen of a
+ * trip (rendered once in trip/[id]/_layout.tsx, not per-screen) so it stays
+ * pinned no matter which tab or pushed screen is open. Always visible, even
+ * with no AI provider connected -- tapping it then explains why instead of
+ * doing nothing or silently hiding the capability (see AiConnectPrompt).
+ * Once connected, tapping it opens a compose sheet rather than jumping
+ * straight to the ask screen -- the suggested-question chips here are meant
+ * to get someone asking faster than typing from scratch. The actual
+ * question+answer exchange still happens on ask.tsx; this sheet only hands
+ * it a question (typed or picked) and opens it.
  */
 export function AskWayfareButton({ tripId }: Props) {
   const { colors } = useAppTheme()
+  const { provider } = useAiProvider()
+  const ready = provider.available && provider.supports('askTrip')
+
   const [visible, setVisible] = useState(false)
+  const [connectVisible, setConnectVisible] = useState(false)
   const [question, setQuestion] = useState('')
 
   function close() {
@@ -53,7 +63,7 @@ export function AskWayfareButton({ tripId }: Props) {
       <Pressable
         accessibilityRole='button'
         accessibilityLabel='Ask Wayfare'
-        onPress={() => setVisible(true)}
+        onPress={() => (ready ? setVisible(true) : setConnectVisible(true))}
         style={[styles.askButton, { backgroundColor: colors.red }]}
       >
         <Ionicons name='sparkles' size={16} color='#fff' />
@@ -61,6 +71,8 @@ export function AskWayfareButton({ tripId }: Props) {
           Ask Wayfare
         </Text>
       </Pressable>
+
+      <AiConnectPrompt visible={connectVisible} onClose={() => setConnectVisible(false)} feature='Ask Wayfare' />
 
       <Modal visible={visible} transparent animationType='slide' onRequestClose={close}>
         <KeyboardAvoidingView
