@@ -327,6 +327,12 @@ export default function Trips() {
                         highlightedId === city.id ? { borderColor: colors.red, backgroundColor: colors.panel } : null,
                       ]}
                     >
+                      <View
+                        style={[
+                          styles.citySwatch,
+                          { backgroundColor: destinationAccents[countryIndex % destinationAccents.length] },
+                        ]}
+                      />
                       <Text size='small' style={{ flex: 1 }} numberOfLines={1}>
                         {city.name}
                       </Text>
@@ -493,7 +499,8 @@ const styles = StyleSheet.create({
     minHeight: minTouchTarget,
     marginBottom: spacing.xs,
   },
-  chipDot: { width: 8, height: 8, borderRadius: 4 },
+  chipDot: { width: 24, height: 24, borderRadius: 7 },
+  citySwatch: { width: 18, height: 18, borderRadius: 5 },
   cityRow: {
     flexDirection: 'row',
     alignItems: 'center',

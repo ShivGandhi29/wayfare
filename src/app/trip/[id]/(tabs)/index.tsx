@@ -22,7 +22,7 @@ import { Button } from '@/design/button'
 import { heroColorsFor } from '@/design/country-colors'
 import { DateField } from '@/design/date-field'
 import { DayStrip, DayStripLegend } from '@/design/day-strip'
-import { DestinationPicker, type DestinationSelection } from '@/design/destination-picker'
+import { DestinationSearchField, type DestinationSelection } from '@/design/destination-search'
 import { SEVERITY_LABELS, severityColors } from '@/design/severity'
 import { SyncIndicator } from '@/design/sync-indicator'
 import { Text } from '@/design/text'
@@ -97,6 +97,8 @@ export default function TripOverview() {
 
   const [addingDestination, setAddingDestination] = useState(false)
   const [destinationError, setDestinationError] = useState<string | null>(null)
+  const [highlightedDestinationId, setHighlightedDestinationId] = useState<string | null>(null)
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [ideaTitle, setIdeaTitle] = useState('')
   const [ideaNote, setIdeaNote] = useState('')
@@ -166,6 +168,18 @@ export default function TripOverview() {
 
   const placesById = useMemo(() => new Map(places.map((p) => [p.id, p])), [places])
   const destinationsById = useMemo(() => new Map(destinations.map((d) => [d.id, d])), [destinations])
+  // Country rows (parent_id null) with their nested city rows, for the "Add
+  // a destination" panel's grouped display -- the same country-stays/
+  // city-nests shape the trip-creation flow uses. Every other reader of
+  // `destinations` in this file (hero gradient, day strip, chips) still
+  // treats the list as flat, by design (see Request J's scope decision).
+  const destinationGroups = useMemo(() => {
+    const topLevel = destinations.filter((d) => !d.parent_id)
+    return topLevel.map((country) => ({
+      country,
+      cities: destinations.filter((d) => d.parent_id === country.id),
+    }))
+  }, [destinations])
   const countdown = trip ? tripCountdown(trip) : null
 
   async function changeStartDate(startDate: string) {
@@ -258,15 +272,78 @@ export default function TripOverview() {
     }
   }
 
+  function flashHighlightDestination(destinationId: string) {
+    setHighlightedDestinationId(destinationId)
+    if (highlightTimer.current) clearTimeout(highlightTimer.current)
+    highlightTimer.current = setTimeout(
+      () => setHighlightedDestinationId((current) => (current === destinationId ? null : current)),
+      900
+    )
+  }
+
+  /**
+   * Same country-stays/city-nests model as the trip-creation flow
+   * (src/app/index.tsx): a bare country reuses its existing top-level row
+   * instead of duplicating it, and a city nests under its country's row,
+   * creating that row first if this trip doesn't have it yet.
+   */
   async function addDestination(selection: DestinationSelection) {
-    if (!session?.user || !id) return
+    // Guards the two-write "create country, then create city under it" path
+    // below from a second tap landing before `destinations` has reloaded --
+    // without it, two rapid picks in the same new country could each decide
+    // no country row exists yet and create two.
+    if (!session?.user || !id || addingDestination) return
     setDestinationError(null)
+
+    const countryRow = destinations.find((d) => !d.parent_id && d.country_code === selection.countryCode)
+
+    if (selection.level === 'country') {
+      if (countryRow) {
+        flashHighlightDestination(countryRow.id)
+        return
+      }
+      setAddingDestination(true)
+      try {
+        await createDestination({
+          tripId: id,
+          name: selection.countryName,
+          countryCode: selection.countryCode,
+          createdBy: session.user.id,
+        })
+        await load()
+      } catch (e) {
+        setDestinationError(String(e))
+      } finally {
+        setAddingDestination(false)
+      }
+      return
+    }
+
+    if (countryRow) {
+      const duplicate = destinations.find(
+        (d) => d.parent_id === countryRow.id && d.name.toLowerCase() === selection.name.toLowerCase()
+      )
+      if (duplicate) {
+        flashHighlightDestination(duplicate.id)
+        return
+      }
+    }
+
     setAddingDestination(true)
     try {
+      const parentId = countryRow
+        ? countryRow.id
+        : await createDestination({
+            tripId: id,
+            name: selection.countryName,
+            countryCode: selection.countryCode,
+            createdBy: session.user.id,
+          })
       await createDestination({
         tripId: id,
         name: selection.name,
         countryCode: selection.countryCode,
+        parentId,
         createdBy: session.user.id,
       })
       await load()
@@ -582,22 +659,54 @@ export default function TripOverview() {
           <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
             Add a destination
           </Text>
-          <DestinationPicker onAdd={addDestination} adding={addingDestination} />
+          <DestinationSearchField
+            onAdd={addDestination}
+            placeholder={destinations.length === 0 ? 'Search a city or country' : 'Add another place'}
+          />
           {destinationError ? (
             <Text color={colors.blocker} size='small' style={{ marginTop: spacing.sm }}>
               {destinationError}
             </Text>
           ) : null}
 
-          {destinations.length > 0 ? (
-            <View style={[styles.chipRow, { marginTop: spacing.sm }]}>
-              {destinations.map((d) => (
-                <View key={d.id} style={[styles.chip, { borderColor: d.accent }]}>
-                  <View style={[styles.chipDot, { backgroundColor: d.accent }]} />
-                  <Text size='small'>{d.name}</Text>
+          {destinationGroups.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.destinationScrollRow}
+              style={{ marginTop: spacing.sm }}
+            >
+              {destinationGroups.map(({ country, cities }) => (
+                <View key={country.id} style={styles.destinationCluster}>
+                  <View
+                    style={[
+                      styles.destinationTile,
+                      { backgroundColor: country.accent },
+                      highlightedDestinationId === country.id ? styles.destinationTileHighlighted : null,
+                    ]}
+                  >
+                    <Text size='label' color='#fff' numberOfLines={2} style={styles.destinationTileLabel}>
+                      {country.name}
+                    </Text>
+                  </View>
+                  {cities.map((city) => (
+                    <View
+                      key={city.id}
+                      style={[
+                        styles.destinationTile,
+                        styles.destinationTileCity,
+                        { backgroundColor: city.accent },
+                        highlightedDestinationId === city.id ? styles.destinationTileHighlighted : null,
+                      ]}
+                    >
+                      <Text size='label' color='#fff' numberOfLines={2} style={styles.destinationTileLabel}>
+                        {city.name}
+                      </Text>
+                    </View>
+                  ))}
                 </View>
               ))}
-            </View>
+            </ScrollView>
           ) : null}
         </View>
 
@@ -765,6 +874,17 @@ const styles = StyleSheet.create({
     borderRadius: radius.chip,
     minHeight: minTouchTarget,
   },
-  chipDot: { width: 8, height: 8, borderRadius: 4 },
+  destinationScrollRow: { gap: spacing.md, paddingRight: spacing.md },
+  destinationCluster: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
+  destinationTile: {
+    width: 76,
+    height: 76,
+    borderRadius: radius.card,
+    padding: spacing.xs,
+    justifyContent: 'flex-end',
+  },
+  destinationTileCity: { width: 60, height: 60 },
+  destinationTileHighlighted: { borderWidth: 2, borderColor: '#fff' },
+  destinationTileLabel: { textAlign: 'left' },
   list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.sm },
 })

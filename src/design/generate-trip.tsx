@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState, type ElementRef } from 'react'
 import { Ionicons } from '@expo/vector-icons'
 import {
   KeyboardAvoidingView,
@@ -49,6 +49,7 @@ export function GenerateTripButton() {
   const [description, setDescription] = useState('')
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const inputRef = useRef<ElementRef<typeof TextInput>>(null)
 
   // Only a genuinely signed-out state (not just "no provider yet") hides the
   // button outright -- there's no owner to create the trip under at all.
@@ -95,7 +96,17 @@ export function GenerateTripButton() {
 
       <AiConnectPrompt visible={connectVisible} onClose={() => setConnectVisible(false)} feature='Create with AI' />
 
-      <Modal visible={visible} transparent animationType='slide' onRequestClose={close}>
+      <Modal
+        visible={visible}
+        transparent
+        animationType='slide'
+        onRequestClose={close}
+        // Focusing only once the sheet has finished its slide-in, rather
+        // than via autoFocus on mount, avoids the keyboard's own
+        // presentation animation fighting the modal's -- together they
+        // produced a visibly glitchy half-rendered keyboard toolbar on iOS.
+        onShow={() => inputRef.current?.focus()}
+      >
         <KeyboardAvoidingView style={styles.modalRoot} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <Pressable style={styles.backdrop} accessibilityLabel='Close' onPress={close} />
           <View style={[styles.sheet, { backgroundColor: colors.bg }]}>
@@ -117,13 +128,13 @@ export function GenerateTripButton() {
                 What trip do you want?
               </Text>
               <TextInput
+                ref={inputRef}
                 value={description}
                 onChangeText={setDescription}
                 placeholder='e.g. A relaxed 5-day trip to Lisbon next month, mostly food and old town wandering'
                 placeholderTextColor={colors.soft}
                 multiline
                 editable={!creating}
-                autoFocus
                 style={[styles.input, { borderColor: colors.line, color: colors.ink }]}
               />
 
