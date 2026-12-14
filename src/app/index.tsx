@@ -1,25 +1,29 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { router, useFocusEffect } from 'expo-router'
+import { v4 as uuid } from 'uuid'
 
 import { createDestination } from '@/db/mutations/destinations'
 import { createTrip as createLocalTrip } from '@/db/mutations/trips'
 import { getTrips, type LocalTripRow } from '@/db/queries/trips'
 import { pullTrips } from '@/db/sync'
 import { Button } from '@/design/button'
-import { DestinationPicker, type DestinationSelection } from '@/design/destination-picker'
+import { DateField } from '@/design/date-field'
+import { DestinationSearchField, type DestinationSelection } from '@/design/destination-search'
 import { GenerateTripButton } from '@/design/generate-trip'
 import { SyncIndicator } from '@/design/sync-indicator'
 import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
 import { destinationAccents, minTouchTarget, radius, spacing } from '@/design/tokens'
 import { useAuth } from '@/lib/auth-context'
-import { formatDateLong, toDateOnly } from '@/lib/dates'
+import { formatDateLong, fromDateOnly, toDateOnly } from '@/lib/dates'
 import { generateTripName } from '@/lib/trip-naming'
 import { supabase } from '@/lib/supabase'
 import { useSync } from '@/lib/sync-context'
+
+type PendingDestination = DestinationSelection & { id: string }
 
 export default function Trips() {
   const { colors } = useAppTheme()
@@ -28,17 +32,24 @@ export default function Trips() {
   const [trips, setTrips] = useState<LocalTripRow[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [pendingDestinations, setPendingDestinations] = useState<DestinationSelection[]>([])
-  // null while the name is still following the destinations the user picks --
-  // once they type their own, this holds that value (even '') and the name
-  // stops auto-updating, matching the "rename anytime" flow it leads into.
+  const [pendingDestinations, setPendingDestinations] = useState<PendingDestination[]>([])
+  const [highlightedId, setHighlightedId] = useState<string | null>(null)
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // null while the name is still following the destinations (and dates) the
+  // user picks -- once they type their own, this holds that value (even
+  // '') and the name stops auto-updating, matching the "rename anytime"
+  // flow it leads into.
   const [customName, setCustomName] = useState<string | null>(null)
+  const [datesExpanded, setDatesExpanded] = useState(false)
+  const [startDate, setStartDate] = useState<string | null>(null)
+  const [endDate, setEndDate] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const generatedName = generateTripName(pendingDestinations)
+  const generatedName = generateTripName(pendingDestinations, startDate)
   const displayedName = customName ?? generatedName
-  const canCreate = pendingDestinations.length > 0 || (customName?.trim().length ?? 0) > 0
+  const datesInvalid = Boolean(startDate && endDate && endDate < startDate)
+  const canCreate = pendingDestinations.length > 0 && !datesInvalid
 
   const loadTrips = useCallback(async () => {
     try {
@@ -72,31 +83,72 @@ export default function Trips() {
     setRefreshing(false)
   }
 
-  function addPendingDestination(selection: DestinationSelection) {
-    setPendingDestinations((prev) => [...prev, selection])
+  function flashHighlight(id: string) {
+    setHighlightedId(id)
+    if (highlightTimer.current) clearTimeout(highlightTimer.current)
+    highlightTimer.current = setTimeout(() => setHighlightedId((current) => (current === id ? null : current)), 900)
   }
 
-  function removePendingDestination(index: number) {
-    setPendingDestinations((prev) => prev.filter((_, i) => i !== index))
+  function addPendingDestination(selection: DestinationSelection) {
+    if (selection.level === 'city') {
+      const duplicate = pendingDestinations.find(
+        (d) => d.level === 'city' && d.countryCode === selection.countryCode && d.name.toLowerCase() === selection.name.toLowerCase()
+      )
+      if (duplicate) {
+        flashHighlight(duplicate.id)
+        return
+      }
+
+      // A city in a country already represented only at the country level
+      // implies that country -- replace the bare entry rather than listing
+      // both (further cities in the same country just add alongside it).
+      const countryLevel = pendingDestinations.find((d) => d.level === 'country' && d.countryCode === selection.countryCode)
+      if (countryLevel) {
+        setPendingDestinations((prev) => prev.map((d) => (d.id === countryLevel.id ? { ...selection, id: d.id } : d)))
+        return
+      }
+
+      setPendingDestinations((prev) => [...prev, { ...selection, id: uuid() }])
+      return
+    }
+
+    const existing = pendingDestinations.find((d) => d.countryCode === selection.countryCode)
+    if (existing) {
+      flashHighlight(existing.id)
+      return
+    }
+    setPendingDestinations((prev) => [...prev, { ...selection, id: uuid() }])
+  }
+
+  function removePendingDestination(id: string) {
+    setPendingDestinations((prev) => prev.filter((d) => d.id !== id))
+  }
+
+  function moveDestination(id: string, direction: -1 | 1) {
+    setPendingDestinations((prev) => {
+      const index = prev.findIndex((d) => d.id === id)
+      const target = index + direction
+      if (index === -1 || target < 0 || target >= prev.length) return prev
+      const next = [...prev]
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return next
+    })
   }
 
   async function createTrip() {
-    if (!session?.user) return
-    const title = (customName ?? '').trim() || generateTripName(pendingDestinations)
+    if (!session?.user || !canCreate) return
+    const title = (customName ?? '').trim() || generateTripName(pendingDestinations, startDate)
     if (!title) return
     setError(null)
     setCreating(true)
-    const today = new Date()
-    const end = new Date(today)
-    end.setDate(end.getDate() + 6)
+
+    const start = startDate ?? toDateOnly(new Date())
+    const fallbackEnd = fromDateOnly(start)
+    fallbackEnd.setUTCDate(fallbackEnd.getUTCDate() + 6)
+    const end = endDate ?? toDateOnly(fallbackEnd)
 
     try {
-      const id = await createLocalTrip({
-        title,
-        startDate: toDateOnly(today),
-        endDate: toDateOnly(end),
-        ownerId: session.user.id,
-      })
+      const id = await createLocalTrip({ title, startDate: start, endDate: end, ownerId: session.user.id })
       for (const destination of pendingDestinations) {
         await createDestination({
           tripId: id,
@@ -107,7 +159,10 @@ export default function Trips() {
       }
       setPendingDestinations([])
       setCustomName(null)
-      // Straight into the new trip -- that's where setting real dates
+      setStartDate(null)
+      setEndDate(null)
+      setDatesExpanded(false)
+      // Straight into the new trip -- that's where day-by-day planning
       // happens, not back on this list.
       router.push({ pathname: '/trip/[id]', params: { id } })
     } catch (e) {
@@ -155,53 +210,129 @@ export default function Trips() {
         <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
           Where are you going?
         </Text>
-        <DestinationPicker onAdd={addPendingDestination} />
+        <DestinationSearchField
+          onAdd={addPendingDestination}
+          placeholder={pendingDestinations.length === 0 ? 'Search a city or country' : 'Add another place'}
+          autoFocus={pendingDestinations.length === 0}
+        />
 
         {pendingDestinations.length > 0 ? (
-          <View style={[styles.chipRow, { marginTop: spacing.sm }]}>
-            {pendingDestinations.map((destination, index) => (
-              <View
-                key={`${destination.countryCode}-${destination.name}-${index}`}
-                style={[styles.chip, { borderColor: colors.line }]}
-              >
+          <>
+            <View style={{ marginTop: spacing.sm }}>
+              {pendingDestinations.map((destination, index) => (
                 <View
-                  style={[styles.chipDot, { backgroundColor: destinationAccents[index % destinationAccents.length] }]}
-                />
-                <Text size='small'>{destination.name}</Text>
-                <Pressable
-                  accessibilityRole='button'
-                  accessibilityLabel={`Remove ${destination.name}`}
-                  hitSlop={8}
-                  onPress={() => removePendingDestination(index)}
+                  key={destination.id}
+                  style={[
+                    styles.destinationRow,
+                    { borderColor: colors.line },
+                    highlightedId === destination.id ? { borderColor: colors.red, backgroundColor: colors.panel } : null,
+                  ]}
                 >
-                  <Ionicons name='close' size={16} color={colors.soft} />
+                  <View
+                    style={[styles.chipDot, { backgroundColor: destinationAccents[index % destinationAccents.length] }]}
+                  />
+                  <Text size='body' style={{ flex: 1 }} numberOfLines={1}>
+                    {destination.name}
+                  </Text>
+                  <Pressable
+                    accessibilityRole='button'
+                    accessibilityLabel={`Move ${destination.name} earlier`}
+                    hitSlop={8}
+                    disabled={index === 0}
+                    onPress={() => moveDestination(destination.id, -1)}
+                    style={{ padding: spacing.xs, opacity: index === 0 ? 0.3 : 1 }}
+                  >
+                    <Ionicons name='chevron-up' size={18} color={colors.soft} />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole='button'
+                    accessibilityLabel={`Move ${destination.name} later`}
+                    hitSlop={8}
+                    disabled={index === pendingDestinations.length - 1}
+                    onPress={() => moveDestination(destination.id, 1)}
+                    style={{ padding: spacing.xs, opacity: index === pendingDestinations.length - 1 ? 0.3 : 1 }}
+                  >
+                    <Ionicons name='chevron-down' size={18} color={colors.soft} />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole='button'
+                    accessibilityLabel={`Remove ${destination.name}`}
+                    hitSlop={8}
+                    onPress={() => removePendingDestination(destination.id)}
+                    style={{ padding: spacing.xs }}
+                  >
+                    <Ionicons name='close' size={18} color={colors.soft} />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+
+            <Text variant='bodyMedium' size='label' style={{ marginTop: spacing.md, marginBottom: spacing.sm }}>
+              Trip name
+            </Text>
+            <TextInput
+              value={displayedName}
+              onChangeText={setCustomName}
+              placeholder='Trip name'
+              placeholderTextColor={colors.soft}
+              style={[styles.input, { borderColor: colors.line, color: colors.ink }]}
+            />
+            {customName !== null ? (
+              <Pressable onPress={() => setCustomName(null)} hitSlop={8} style={{ marginTop: spacing.xs }}>
+                <Text size='small' color={colors.red}>
+                  Use suggested name
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {datesExpanded ? (
+              <View style={{ marginTop: spacing.md }}>
+                <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                  <View style={{ flex: 1 }}>
+                    <DateField label='Start' value={startDate} onChange={setStartDate} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <DateField label='End' value={endDate} onChange={setEndDate} minimumDate={startDate ?? undefined} />
+                  </View>
+                </View>
+                {datesInvalid ? (
+                  <Text color={colors.blocker} size='small' style={{ marginTop: spacing.xs }}>
+                    End date can’t be before start.
+                  </Text>
+                ) : null}
+                <Pressable
+                  onPress={() => {
+                    setDatesExpanded(false)
+                    setStartDate(null)
+                    setEndDate(null)
+                  }}
+                  hitSlop={8}
+                  style={{ marginTop: spacing.xs }}
+                >
+                  <Text size='small' color={colors.soft}>
+                    Not sure yet
+                  </Text>
                 </Pressable>
               </View>
-            ))}
-          </View>
-        ) : null}
+            ) : (
+              <Pressable onPress={() => setDatesExpanded(true)} hitSlop={8} style={{ marginTop: spacing.md }}>
+                <Text size='small' color={colors.red}>
+                  + Add dates (optional)
+                </Text>
+              </Pressable>
+            )}
 
-        <Text variant='bodyMedium' size='label' style={{ marginTop: spacing.md, marginBottom: spacing.sm }}>
-          Trip name
-        </Text>
-        <TextInput
-          value={displayedName}
-          onChangeText={setCustomName}
-          placeholder='Trip name'
-          placeholderTextColor={colors.soft}
-          style={[styles.input, { borderColor: colors.line, color: colors.ink }]}
-        />
-        <Text size='small' color={colors.soft} style={{ marginTop: spacing.xs }}>
-          Filled in from your destinations — edit anytime, including after creating the trip.
-        </Text>
-
-        <Button
-          title='Create trip'
-          onPress={createTrip}
-          loading={creating}
-          disabled={!canCreate}
-          style={{ marginTop: spacing.md }}
-        />
+            <Button
+              title='Create trip'
+              onPress={createTrip}
+              loading={creating}
+              disabled={!canCreate}
+              style={{ marginTop: spacing.md }}
+            />
+          </>
+        ) : (
+          <Button title='Create trip' onPress={createTrip} disabled style={{ marginTop: spacing.md }} />
+        )}
         {error ? (
           <Text color={colors.blocker} size='small' style={{ marginTop: spacing.sm }}>
             {error}
@@ -254,15 +385,15 @@ const styles = StyleSheet.create({
   },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   newTrip: { margin: spacing.lg, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  chip: {
+  destinationRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.tight,
+    gap: spacing.sm,
     paddingHorizontal: spacing.sm,
     borderWidth: 1,
-    borderRadius: radius.chip,
+    borderRadius: radius.card,
     minHeight: minTouchTarget,
+    marginBottom: spacing.xs,
   },
   chipDot: { width: 8, height: 8, borderRadius: 4 },
   input: {
