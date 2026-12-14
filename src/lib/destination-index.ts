@@ -1,4 +1,6 @@
-import { getCities, getCountries, getStatesByShort } from 'countrycitystatejson/client'
+import { getCountries } from 'countrycitystatejson/client'
+
+import { cityLoaders } from './city-data/country-loaders.generated'
 
 export type DestinationSearchResult =
   | { kind: 'country'; countryCode: string; countryName: string }
@@ -45,20 +47,14 @@ export function searchDestinations(query: string, limit = 20): DestinationSearch
 }
 
 /**
- * A readable sample of a country's cities, for "add a city in Japan?"
- * suggestions once a country is picked. Alphabetical, not population-ranked
- * -- the dataset doesn't carry populations, so this doesn't claim to.
+ * A country's biggest cities, for "add a city in Japan?" suggestions once a
+ * country is picked -- genuinely the most populous, not just alphabetical,
+ * from a pre-generated per-country slice of all-the-cities (see
+ * scripts/generate-city-data.js) so the suggestion is actually useful.
  */
 export async function sampleCities(countryCode: string, limit = 6): Promise<string[]> {
-  const states = getStatesByShort(countryCode)
-  if (!states || states.length === 0) return []
-
-  const found = new Set<string>()
-  for (const state of states) {
-    if (found.size >= limit) break
-    const cities = await getCities(countryCode, state)
-    cities?.forEach((city) => found.add(city))
-  }
-
-  return [...found].sort((a, b) => a.localeCompare(b)).slice(0, limit)
+  const loader = cityLoaders[countryCode.toUpperCase()]
+  if (!loader) return []
+  const cities = await loader()
+  return cities.slice(0, limit)
 }
