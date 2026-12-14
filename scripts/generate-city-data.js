@@ -7,8 +7,13 @@ const fs = require('fs')
 const path = require('path')
 
 const CAP_PER_COUNTRY = 50
+// How many of each country's biggest cities are eagerly searchable by name
+// before picking that country -- catches major non-capital cities (Chongqing,
+// Shanghai, Sydney, São Paulo) that a capital-only index would miss.
+const TOP_CITIES_PER_COUNTRY = 15
 const OUT_DIR = path.join(__dirname, '../src/data/cities-by-country')
 const LOADER_PATH = path.join(__dirname, '../src/lib/city-data/country-loaders.generated.ts')
+const TOP_CITIES_PATH = path.join(__dirname, '../src/data/top-cities.json')
 
 const cities = require('all-the-cities')
 
@@ -23,14 +28,15 @@ fs.rmSync(OUT_DIR, { recursive: true, force: true })
 fs.mkdirSync(OUT_DIR, { recursive: true })
 
 const codes = [...byCountry.keys()].sort()
+const topCitiesIndex = []
 for (const code of codes) {
-  const topNames = byCountry
-    .get(code)
-    .sort((a, b) => b.population - a.population)
-    .slice(0, CAP_PER_COUNTRY)
-    .map((c) => c.name)
-  fs.writeFileSync(path.join(OUT_DIR, `${code}.json`), JSON.stringify(topNames))
+  const sorted = byCountry.get(code).sort((a, b) => b.population - a.population)
+  fs.writeFileSync(path.join(OUT_DIR, `${code}.json`), JSON.stringify(sorted.slice(0, CAP_PER_COUNTRY).map((c) => c.name)))
+  for (const city of sorted.slice(0, TOP_CITIES_PER_COUNTRY)) {
+    topCitiesIndex.push([city.name, code])
+  }
 }
+fs.writeFileSync(TOP_CITIES_PATH, JSON.stringify(topCitiesIndex))
 
 const loaderLines = codes
   .map((code) => `  ${JSON.stringify(code)}: () => Promise.resolve(require('../../data/cities-by-country/${code}.json')),`)
@@ -46,3 +52,4 @@ fs.writeFileSync(
 
 console.log(`Wrote ${codes.length} country files to ${path.relative(process.cwd(), OUT_DIR)}`)
 console.log(`Wrote loader map to ${path.relative(process.cwd(), LOADER_PATH)}`)
+console.log(`Wrote ${topCitiesIndex.length}-entry top-cities index to ${path.relative(process.cwd(), TOP_CITIES_PATH)}`)

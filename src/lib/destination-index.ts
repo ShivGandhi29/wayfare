@@ -1,6 +1,7 @@
 import { getCountries } from 'countrycitystatejson/client'
 
 import { cityLoaders } from './city-data/country-loaders.generated'
+import topCitiesRaw from '../data/top-cities.json'
 
 export type DestinationSearchResult =
   | { kind: 'country'; countryCode: string; countryName: string }
@@ -15,23 +16,48 @@ const ALL_COUNTRIES: CountryEntry[] = getCountries()
   .filter((c): c is CountryEntry & { shortName: string; name: string } => Boolean(c.shortName && c.name))
   .map((c) => ({ shortName: c.shortName, name: c.name, capital: c.capital ?? '' }))
 
+const COUNTRY_NAME_BY_CODE = new Map(ALL_COUNTRIES.map((c) => [c.shortName, c.name]))
+
+// Each country's biggest cities by real population (see
+// scripts/generate-city-data.js), ~60KB total -- small enough to search
+// instantly without waiting for a country to be picked first. Capitals are
+// searched separately below since a capital isn't always one of its
+// country's biggest cities (Canberra, Naypyidaw, Washington D.C.).
+const TOP_CITIES: { cityName: string; countryCode: string; countryName: string }[] = (topCitiesRaw as [string, string][]).map(
+  ([cityName, countryCode]) => ({ cityName, countryCode, countryName: COUNTRY_NAME_BY_CODE.get(countryCode) ?? countryCode })
+)
+
 /**
- * Countries, plus their capitals, searched by substring. Capitals are the
- * only cities cheap enough to offer instantly -- the full world city list is
- * ~12MB, too much to bundle just for a search box. Smaller cities are
- * reached by picking a country first (see sampleCities below).
+ * Countries, their capitals, and each country's biggest cities by
+ * population, searched by substring -- catches major non-capital cities
+ * (Chongqing, Shanghai, Sydney, São Paulo) that a capital-only index would
+ * miss. Smaller/less-populous cities are reached by picking a country first
+ * (see sampleCities below).
  */
 export function searchDestinations(query: string, limit = 20): DestinationSearchResult[] {
   const q = query.trim().toLowerCase()
   if (!q) return []
 
   const results: DestinationSearchResult[] = []
+  const seen = new Set<string>()
+  function addCity(cityName: string, countryCode: string, countryName: string) {
+    const key = `${cityName.toLowerCase()}|${countryCode}`
+    if (seen.has(key)) return
+    seen.add(key)
+    results.push({ kind: 'city', countryCode, countryName, cityName })
+  }
+
   for (const country of ALL_COUNTRIES) {
     if (country.capital && country.capital.toLowerCase().includes(q)) {
-      results.push({ kind: 'city', countryCode: country.shortName, countryName: country.name, cityName: country.capital })
+      addCity(country.capital, country.shortName, country.name)
     }
     if (country.name.toLowerCase().includes(q)) {
       results.push({ kind: 'country', countryCode: country.shortName, countryName: country.name })
+    }
+  }
+  for (const city of TOP_CITIES) {
+    if (city.cityName.toLowerCase().includes(q)) {
+      addCity(city.cityName, city.countryCode, city.countryName)
     }
   }
 
