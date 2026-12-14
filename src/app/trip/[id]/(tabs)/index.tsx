@@ -392,6 +392,64 @@ export default function TripOverview() {
             ) : null}
           </View>
 
+          {trip ? (
+            <View style={styles.datesCard}>
+              <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
+                Trip dates
+              </Text>
+              <View style={styles.row}>
+                <View style={{ flex: 1 }}>
+                  <DateField label='Start' value={trip.start_date} onChange={changeStartDate} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <DateField
+                    label='End'
+                    value={trip.end_date}
+                    onChange={changeEndDate}
+                    minimumDate={trip.start_date}
+                  />
+                </View>
+              </View>
+              {datesError ? (
+                <Text color={colors.blocker} size='small' style={{ marginTop: spacing.sm }}>
+                  {datesError}
+                </Text>
+              ) : null}
+
+              {pendingDateChange ? (
+                <View style={[styles.confirm, { borderColor: colors.blocker }]}>
+                  <Text size='small'>
+                    {riskyDays.length === 1
+                      ? 'This range drops a day that already has something on it:'
+                      : `This range drops ${riskyDays.length} days that already have something on them:`}
+                  </Text>
+                  <Text size='small' color={colors.soft}>
+                    {riskyDays.map((d) => d.date).join(', ')}
+                  </Text>
+                  {emptyDroppedCount > 0 ? (
+                    <Text size='small' color={colors.soft}>
+                      Plus {emptyDroppedCount} empty day{emptyDroppedCount === 1 ? '' : 's'} with nothing on{' '}
+                      {emptyDroppedCount === 1 ? 'it' : 'them'}.
+                    </Text>
+                  ) : null}
+                  <View style={[styles.row, { marginTop: spacing.sm }]}>
+                    <Button
+                      title='Drop them'
+                      onPress={() =>
+                        commitDateChange(
+                          pendingDateChange.startDate,
+                          pendingDateChange.endDate,
+                          pendingDateChange.plan
+                        )
+                      }
+                    />
+                    <Button title='Cancel' variant='ghost' onPress={cancelDateChange} />
+                  </View>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
           {days.length > 0 ? (
             <View style={styles.heroStrip}>
               <DayStrip tripId={id ?? ''} days={days} destinations={destinations} />
@@ -471,64 +529,6 @@ export default function TripOverview() {
                 {upNextDestination ? ` · ${upNextDestination.name}` : ''}
               </Text>
             </Pressable>
-          </View>
-        ) : null}
-
-        {trip ? (
-          <View style={[styles.panel, { borderColor: colors.line }]}>
-            <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
-              Trip dates
-            </Text>
-            <View style={styles.row}>
-              <View style={{ flex: 1 }}>
-                <DateField label='Start' value={trip.start_date} onChange={changeStartDate} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <DateField
-                  label='End'
-                  value={trip.end_date}
-                  onChange={changeEndDate}
-                  minimumDate={trip.start_date}
-                />
-              </View>
-            </View>
-            {datesError ? (
-              <Text color={colors.blocker} size='small' style={{ marginTop: spacing.sm }}>
-                {datesError}
-              </Text>
-            ) : null}
-
-            {pendingDateChange ? (
-              <View style={[styles.confirm, { borderColor: colors.blocker }]}>
-                <Text size='small'>
-                  {riskyDays.length === 1
-                    ? 'This range drops a day that already has something on it:'
-                    : `This range drops ${riskyDays.length} days that already have something on them:`}
-                </Text>
-                <Text size='small' color={colors.soft}>
-                  {riskyDays.map((d) => d.date).join(', ')}
-                </Text>
-                {emptyDroppedCount > 0 ? (
-                  <Text size='small' color={colors.soft}>
-                    Plus {emptyDroppedCount} empty day{emptyDroppedCount === 1 ? '' : 's'} with nothing on{' '}
-                    {emptyDroppedCount === 1 ? 'it' : 'them'}.
-                  </Text>
-                ) : null}
-                <View style={[styles.row, { marginTop: spacing.sm }]}>
-                  <Button
-                    title='Drop them'
-                    onPress={() =>
-                      commitDateChange(
-                        pendingDateChange.startDate,
-                        pendingDateChange.endDate,
-                        pendingDateChange.plan
-                      )
-                    }
-                  />
-                  <Button title='Cancel' variant='ghost' onPress={cancelDateChange} />
-                </View>
-              </View>
-            ) : null}
           </View>
         ) : null}
 
@@ -706,6 +706,12 @@ const styles = StyleSheet.create({
     padding: 0,
   },
   countdown: { alignItems: 'center' },
+  datesCard: {
+    marginTop: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.panel,
+    backgroundColor: '#fff',
+  },
   heroStrip: { marginTop: spacing.md },
   auditRow: { paddingHorizontal: spacing.lg, marginTop: spacing.md, alignItems: 'flex-start' },
   panel: { marginBottom: spacing.lg, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },
