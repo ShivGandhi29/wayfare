@@ -17,6 +17,7 @@ import { getPlaces, type LocalPlaceRow, type PlaceCategory } from '@/db/queries/
 import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
 import { radius, spacing } from '@/design/tokens'
+import { formatDateLong } from '@/lib/dates'
 import { useSync, useTripSync } from '@/lib/sync-context'
 
 // Same URL formulas as places.tsx -- duplicated rather than imported since
@@ -434,7 +435,7 @@ export default function TripMap() {
                   </Text>
                   {selectedPlaceDays.map((ref, i) => (
                     <Text key={`${ref.place_id}-${ref.date}-${i}`} size='small' color={colors.soft}>
-                      {ref.date}
+                      {formatDateLong(ref.date)}
                       {ref.headline ? ` — ${ref.headline}` : ''}
                     </Text>
                   ))}

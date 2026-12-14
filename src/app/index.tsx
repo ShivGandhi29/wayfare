@@ -12,7 +12,7 @@ import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
 import { radius, spacing } from '@/design/tokens'
 import { useAuth } from '@/lib/auth-context'
-import { toDateOnly } from '@/lib/dates'
+import { formatDateLong, toDateOnly } from '@/lib/dates'
 import { supabase } from '@/lib/supabase'
 import { useSync } from '@/lib/sync-context'
 
@@ -164,7 +164,7 @@ export default function Trips() {
               {item.title}
             </Text>
             <Text size='small' color={colors.soft}>
-              {item.start_date} – {item.end_date}
+              {formatDateLong(item.start_date)} – {formatDateLong(item.end_date)}
             </Text>
           </Pressable>
         )}

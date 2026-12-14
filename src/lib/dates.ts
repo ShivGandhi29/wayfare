@@ -26,6 +26,30 @@ export function daysUntil(date: string): number {
   return Math.round((fromDateOnly(date).getTime() - today.getTime()) / msPerDay)
 }
 
+const WEEKDAY_LONG = new Intl.DateTimeFormat('en', { weekday: 'long', timeZone: 'UTC' })
+const MONTH_LONG = new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' })
+
+function ordinal(n: number): string {
+  const remainder100 = n % 100
+  if (remainder100 >= 11 && remainder100 <= 13) return `${n}th`
+  switch (n % 10) {
+    case 1:
+      return `${n}st`
+    case 2:
+      return `${n}nd`
+    case 3:
+      return `${n}rd`
+    default:
+      return `${n}th`
+  }
+}
+
+/** "2026-12-15" -> "Friday 15th December" -- the one place-to-human-readable formatter every screen uses, so a day never shows its raw YYYY-MM-DD form. No year: every date in this app already lives inside a specific trip's date range. */
+export function formatDateLong(date: string): string {
+  const d = fromDateOnly(date)
+  return `${WEEKDAY_LONG.format(d)} ${ordinal(d.getUTCDate())} ${MONTH_LONG.format(d)}`
+}
+
 /** Every date-only string from startDate to endDate, inclusive, in order. */
 export function enumerateDates(startDate: string, endDate: string): string[] {
   const dates: string[] = []

@@ -13,6 +13,7 @@ import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
 import { radius, spacing } from '@/design/tokens'
 import { useAuth } from '@/lib/auth-context'
+import { formatDateLong } from '@/lib/dates'
 import { useSync, useTripSync } from '@/lib/sync-context'
 
 const SEVERITY_LABELS: Record<string, string> = { info: 'Heads up', warn: 'Warning', blocker: 'Blocker' }
@@ -137,7 +138,7 @@ export default function Review() {
                     </Text>
                   </View>
                   <Text variant='bodyMedium' size='body' style={{ marginTop: spacing.xs }}>
-                    {suggestion.date} · {suggestion.slot}: {place ? place.name : suggestion.text}
+                    {formatDateLong(suggestion.date)} · {suggestion.slot}: {place ? place.name : suggestion.text}
                   </Text>
                   {suggestion.rationale ? (
                     <Text size='small' color={colors.soft} style={{ marginTop: spacing.xs }}>

@@ -24,7 +24,7 @@ import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
 import { fonts, minTouchTarget, radius, spacing, type } from '@/design/tokens'
 import { useAuth } from '@/lib/auth-context'
-import { daysUntil } from '@/lib/dates'
+import { daysUntil, formatDateLong } from '@/lib/dates'
 import { useSync, useTripSync } from '@/lib/sync-context'
 
 /** The hero's big number: days until the trip starts, days left once it has, or null once it's over. */
@@ -591,12 +591,12 @@ export default function TripOverview() {
                   row rather than its ancestor. */}
               <Pressable
                 accessibilityRole='button'
-                accessibilityLabel={`Open ${item.date}`}
+                accessibilityLabel={`Open ${formatDateLong(item.date)}`}
                 onPress={() => router.push(`/trip/${id}/day/${item.id}`)}
                 style={[styles.dayRowHeader, { minHeight: minTouchTarget }]}
               >
                 <Text variant='bodySemibold' size='body'>
-                  {item.date}
+                  {formatDateLong(item.date)}
                 </Text>
                 <Text color={colors.soft}>›</Text>
               </Pressable>

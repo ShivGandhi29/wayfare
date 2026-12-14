@@ -23,6 +23,7 @@ import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
 import { fonts, minTouchTarget, radius, spacing, type } from '@/design/tokens'
 import { useAuth } from '@/lib/auth-context'
+import { formatDateLong } from '@/lib/dates'
 import { useSync, useTripSync } from '@/lib/sync-context'
 
 // PLAN.md's Day Detail: three slot columns (morning/afternoon/evening),
@@ -431,7 +432,7 @@ export default function DayDetail() {
 
         <View style={[styles.titleBlock, { borderLeftColor: destination?.accent ?? colors.line }]}>
           <Text variant='display' size='h2'>
-            {day?.date ?? ' '}
+            {day ? formatDateLong(day.date) : ' '}
           </Text>
           {destination ? (
             <Text size='small' color={colors.soft}>
