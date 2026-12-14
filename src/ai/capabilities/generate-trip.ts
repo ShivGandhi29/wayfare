@@ -15,6 +15,8 @@ export const GeneratedPlaceSchema = z.object({
   destinationName: z.string(),
   category: z.enum(PLACE_CATEGORIES),
   note: z.string(),
+  lat: z.number(),
+  lng: z.number(),
 })
 
 export const GeneratedDayItemSchema = z.object({
@@ -59,7 +61,7 @@ Return:
 - subtitle: one sentence describing the trip, or null
 - startDate / endDate: YYYY-MM-DD
 - destinations: the places visited, in the order visited (a single-destination trip still needs exactly one entry)
-- places: specific sights, restaurants, hotels, etc. worth naming -- each with the destinationName it belongs to (must match one of the destinations list), a category, and a short note. Don't invent more than you'll actually use in days.
+- places: specific sights, restaurants, hotels, etc. worth naming -- each with the destinationName it belongs to (must match one of the destinations list), a category, a short note, and lat/lng coordinates. Every place needs real-world coordinates (decimal degrees) placing it in the right spot within its destination -- your best real-world estimate for an actual, findable place, not the destination's center point and never omitted. Don't invent more than you'll actually use in days.
 - days: one entry per day worth describing. You don't need to cover every single date -- a long trip's quieter days can be left out entirely and will still exist as blank days. For a day you do include: its date, which destination it's in (null if travelling/unclear), an optional short label (e.g. "Arrive", "Fly home"), and its items. Each item needs a slot (morning/afternoon/evening/transport/food), and either a placeName matching one of the places list exactly, or free text for something not worth a full place entry -- never both, never neither.`
 
 /**
@@ -122,6 +124,8 @@ export async function materializeGeneratedTrip(ownerId: string, data: GeneratedT
       name: place.name,
       category: place.category,
       note: place.note,
+      lat: place.lat,
+      lng: place.lng,
       createdBy: ownerId,
     })
     placeIdByName.set(place.name, placeId)
