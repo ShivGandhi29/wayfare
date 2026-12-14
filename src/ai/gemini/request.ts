@@ -128,3 +128,51 @@ export async function runGeminiStructuredRequest<T extends z.ZodType>(
 
   return { data: result.data, usage: { inputTokens, outputTokens } }
 }
+
+type TextRequestInput = {
+  apiKey: string
+  capability: AiCapability
+  systemPrompt: string
+  cachedContext: string
+  userMessage: string
+}
+
+/** Plain-text sibling of runGeminiStructuredRequest, for askTrip -- no responseFormat, since the answer is prose. */
+export async function runGeminiTextRequest(input: TextRequestInput): Promise<string> {
+  const body: Record<string, unknown> = {
+    contents: [{ parts: [{ text: input.userMessage }] }],
+    systemInstruction: { parts: [{ text: `${input.systemPrompt}\n\n${input.cachedContext}` }] },
+  }
+
+  const res = await callGemini(input.apiKey, body)
+  if (!res.ok) {
+    throw await classifyCapabilityHttpError(res, 'Gemini')
+  }
+
+  const parsed = (await res.json()) as GenerateContentResponse
+  const candidate = parsed.candidates?.[0]
+  const inputTokens = parsed.usageMetadata?.promptTokenCount ?? 0
+  const outputTokens = parsed.usageMetadata?.candidatesTokenCount ?? 0
+
+  if (candidate?.finishReason && candidate.finishReason !== 'STOP' && candidate.finishReason !== 'MAX_TOKENS') {
+    throw new CapabilityError('refusal', `Gemini declined to answer this one (${candidate.finishReason}).`)
+  }
+
+  const text = candidate?.content?.parts?.[0]?.text
+
+  await recordUsage({
+    provider: 'gemini',
+    capability: input.capability,
+    model: MODEL,
+    inputTokens,
+    outputTokens,
+    estimatedCostUsd: estimateCostUsd(MODEL, inputTokens, outputTokens),
+    status: text ? 'ok' : 'error',
+  })
+
+  if (!text) {
+    throw new CapabilityError('schema', 'Gemini returned no answer.')
+  }
+
+  return text
+}

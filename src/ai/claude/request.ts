@@ -127,3 +127,75 @@ export async function runClaudeStructuredRequest<T extends z.ZodType>(
     usage: { inputTokens: parsed.usage?.input_tokens ?? 0, outputTokens: parsed.usage?.output_tokens ?? 0 },
   }
 }
+
+type TextRequestInput = {
+  apiKey: string
+  capability: AiCapability
+  systemPrompt: string
+  cachedContext: string
+  userMessage: string
+}
+
+/**
+ * Plain-text sibling of runClaudeStructuredRequest, for askTrip -- no
+ * output_config.format, since the answer is prose, not JSON. Not
+ * streamed: see askTrip's own comment in claude/index.ts for why.
+ */
+export async function runClaudeTextRequest(input: TextRequestInput): Promise<string> {
+  const body = {
+    model: MODEL,
+    max_tokens: 2000,
+    thinking: { type: 'adaptive' },
+    output_config: { effort: 'low' },
+    system: [
+      { type: 'text', text: input.systemPrompt },
+      { type: 'text', text: input.cachedContext, cache_control: { type: 'ephemeral' } },
+    ],
+    messages: [{ role: 'user', content: input.userMessage }],
+  }
+
+  let res: Response
+  try {
+    res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': input.apiKey,
+        'anthropic-version': '2026-10-21',
+        ...(Platform.OS === 'web' ? { 'anthropic-dangerous-direct-browser-access': 'true' } : {}),
+      },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    throw new CapabilityError('network', 'Could not reach Anthropic. Check your connection.')
+  }
+
+  if (!res.ok) {
+    throw await classifyCapabilityHttpError(res, 'Anthropic')
+  }
+
+  const parsed = (await res.json()) as MessagesResponse
+
+  if (parsed.stop_reason === 'refusal') {
+    throw new CapabilityError('refusal', 'Claude declined to answer this one.')
+  }
+
+  const textBlocks = parsed.content.filter((block): block is { type: 'text'; text: string } => block.type === 'text')
+  const text = textBlocks.map((b) => b.text).join('')
+
+  await recordUsage({
+    provider: 'claude',
+    capability: input.capability,
+    model: MODEL,
+    inputTokens: parsed.usage?.input_tokens ?? 0,
+    outputTokens: parsed.usage?.output_tokens ?? 0,
+    estimatedCostUsd: estimateCostUsd(MODEL, parsed.usage?.input_tokens ?? 0, parsed.usage?.output_tokens ?? 0),
+    status: text ? 'ok' : 'error',
+  })
+
+  if (!text) {
+    throw new CapabilityError('schema', 'Claude returned no answer.')
+  }
+
+  return text
+}

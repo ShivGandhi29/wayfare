@@ -1,10 +1,11 @@
+import { ASK_TRIP_SYSTEM_PROMPT } from '../capabilities/ask-trip'
 import { AUDIT_TRIP_SYSTEM_PROMPT, AuditTripOutputSchema } from '../capabilities/audit-trip'
 import { buildDraftDayRequest, DRAFT_DAY_SYSTEM_PROMPT, DraftDayOutputSchema, sanitizeDraftDaySuggestions } from '../capabilities/draft-day'
 import { serializeTrip } from '../context'
 import { AiNotImplementedError } from '../errors'
 import type { AiCapability, AiProvider, DayItemDraft, DraftDayInput, KeyVerification, TripContext, TripFlag } from '../types'
 import { classifyVerificationResponse } from '../verify-key'
-import { runGeminiStructuredRequest } from './request'
+import { runGeminiStructuredRequest, runGeminiTextRequest } from './request'
 
 /**
  * Raw REST, not @google/genai -- its React Native/Expo compatibility is
@@ -53,6 +54,20 @@ async function draftDay(apiKey: string, input: DraftDayInput): Promise<DayItemDr
   return sanitizeDraftDaySuggestions(data.items, allowedPlaceIds)
 }
 
+/** Not streamed -- see claude/index.ts's askTrip comment for why. */
+async function askTrip(apiKey: string, input: { question: string; ctx: TripContext }, onDelta: (s: string) => void): Promise<string> {
+  const cachedContext = await serializeTrip(input.ctx)
+  const text = await runGeminiTextRequest({
+    apiKey,
+    capability: 'askTrip',
+    systemPrompt: ASK_TRIP_SYSTEM_PROMPT,
+    cachedContext,
+    userMessage: input.question,
+  })
+  onDelta(text)
+  return text
+}
+
 export function createGeminiProvider(apiKey: string): AiProvider {
   function notImplemented(capability: AiCapability): never {
     throw new AiNotImplementedError(capability)
@@ -61,12 +76,12 @@ export function createGeminiProvider(apiKey: string): AiProvider {
   return {
     id: 'gemini',
     available: true,
-    supports: (capability) => capability === 'auditTrip' || capability === 'draftDay',
+    supports: (capability) => capability === 'auditTrip' || capability === 'draftDay' || capability === 'askTrip',
     auditTrip: (ctx) => auditTrip(apiKey, ctx),
     draftDay: (input) => draftDay(apiKey, input),
     parseBooking: () => notImplemented('parseBooking'),
     enrichPlace: () => notImplemented('enrichPlace'),
     draftChecklist: () => notImplemented('draftChecklist'),
-    askTrip: () => notImplemented('askTrip'),
+    askTrip: (input, onDelta) => askTrip(apiKey, input, onDelta),
   }
 }

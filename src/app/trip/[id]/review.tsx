@@ -9,23 +9,13 @@ import { getSuggestedDayItems, type SuggestedDayItem } from '@/db/queries/day-it
 import { getOpenFlags, type LocalFlagRow } from '@/db/queries/flags'
 import { getPlaces, type LocalPlaceRow } from '@/db/queries/places'
 import { Button } from '@/design/button'
+import { SEVERITY_LABELS, severityColors } from '@/design/severity'
 import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
 import { radius, spacing } from '@/design/tokens'
 import { useAuth } from '@/lib/auth-context'
 import { formatDateLong } from '@/lib/dates'
 import { useSync, useTripSync } from '@/lib/sync-context'
-
-const SEVERITY_LABELS: Record<string, string> = { info: 'Heads up', warn: 'Warning', blocker: 'Blocker' }
-
-type SeverityColors = { bg: string; fg: string }
-
-/** warn is the fallback -- matches the column's own schema default for a severity value the badge doesn't recognize. */
-function severityColors(colors: ReturnType<typeof useAppTheme>['colors'], severity: string): SeverityColors {
-  if (severity === 'blocker') return { bg: colors.blockerBg, fg: colors.blocker }
-  if (severity === 'info') return { bg: colors.infoBg, fg: colors.info }
-  return { bg: colors.warnBg, fg: colors.warn }
-}
 
 export default function Review() {
   const { id } = useLocalSearchParams<{ id: string }>()

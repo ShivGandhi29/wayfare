@@ -1,25 +1,28 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useFocusEffect, useGlobalSearchParams } from 'expo-router'
 
 import { CapabilityError } from '@/ai/capability-error'
 import { useAiProvider } from '@/ai/registry'
-import { applyDaySync, type DaySyncPlan, hasDayContent, planDaySync, updateDayDestination } from '@/db/mutations/days'
+import { applyDaySync, type DaySyncPlan, hasDayContent, planDaySync } from '@/db/mutations/days'
 import { createDestination } from '@/db/mutations/destinations'
 import { createFlag } from '@/db/mutations/flags'
 import { createIdea, deleteIdea } from '@/db/mutations/ideas'
 import { InvalidDateRangeError, updateTripDates, updateTripSubtitle } from '@/db/mutations/trips'
 import { getDays, type LocalDayRow } from '@/db/queries/days'
-import { getSuggestedDayItems } from '@/db/queries/day-items'
+import { getDayItems, getSuggestedDayItems, type DaySlot, type LocalDayItemRow } from '@/db/queries/day-items'
 import { getDestinations, type LocalDestinationRow } from '@/db/queries/destinations'
-import { getOpenFlags } from '@/db/queries/flags'
+import { getOpenFlags, type LocalFlagRow } from '@/db/queries/flags'
 import { getIdeas, type LocalIdeaRow } from '@/db/queries/ideas'
 import { getPlaces, type LocalPlaceRow } from '@/db/queries/places'
 import { getTrip, type LocalTripRow } from '@/db/queries/trips'
 import { Button } from '@/design/button'
 import { DateField } from '@/design/date-field'
 import { DayStrip, DayStripLegend } from '@/design/day-strip'
+import { SEVERITY_LABELS, severityColors } from '@/design/severity'
+import { SyncIndicator } from '@/design/sync-indicator'
 import { Text } from '@/design/text'
 import { useAppTheme } from '@/design/theme'
 import { fonts, minTouchTarget, radius, spacing, type } from '@/design/tokens'
@@ -27,12 +30,31 @@ import { useAuth } from '@/lib/auth-context'
 import { daysUntil, formatDateLong } from '@/lib/dates'
 import { useSync, useTripSync } from '@/lib/sync-context'
 
+// Same fixed order as the day detail screen and src/ai/context.ts -- not the
+// DB's own sort column, which doesn't exist on day_items across slots.
+const SLOT_ORDER: DaySlot[] = ['morning', 'afternoon', 'evening', 'transport', 'food']
+
 /** The hero's big number: days until the trip starts, days left once it has, or null once it's over. */
 function tripCountdown(trip: LocalTripRow): { count: number; label: string } | null {
   const toStart = daysUntil(trip.start_date)
   if (toStart > 0) return { count: toStart, label: toStart === 1 ? 'day to go' : 'days to go' }
   const toEnd = daysUntil(trip.end_date)
   if (toEnd >= 0) return { count: toEnd, label: toEnd === 1 ? 'day left' : toEnd === 0 ? 'last day' : 'days left' }
+  return null
+}
+
+type UpNext = { day: LocalDayRow; item: LocalDayItemRow }
+
+/** The first plan item (slot order, not sort order) on the first day from today onward -- null once the trip has nothing left ahead of it. */
+async function findUpNext(days: LocalDayRow[]): Promise<UpNext | null> {
+  const fromToday = days.filter((d) => daysUntil(d.date) >= 0)
+  for (const day of fromToday) {
+    const items = (await getDayItems(day.id)).filter((i) => i.kind === 'plan')
+    for (const slot of SLOT_ORDER) {
+      const found = items.find((i) => i.slot === slot)
+      if (found) return { day, item: found }
+    }
+  }
   return null
 }
 
@@ -51,6 +73,8 @@ export default function TripOverview() {
   const [days, setDays] = useState<LocalDayRow[]>([])
   const [ideas, setIdeas] = useState<LocalIdeaRow[]>([])
   const [places, setPlaces] = useState<LocalPlaceRow[]>([])
+  const [flags, setFlags] = useState<LocalFlagRow[]>([])
+  const [upNext, setUpNext] = useState<UpNext | null>(null)
   const [reviewCount, setReviewCount] = useState(0)
 
   const [auditing, setAuditing] = useState(false)
@@ -102,6 +126,7 @@ export default function TripOverview() {
         setIdeas(await getIdeas(id))
         setPlaces(await getPlaces(id))
         const [openFlags, suggestedItems] = await Promise.all([getOpenFlags(id), getSuggestedDayItems(id)])
+        setFlags(openFlags)
         setReviewCount(openFlags.length + suggestedItems.length)
 
         let fetchedDays = await getDays(id)
@@ -121,6 +146,7 @@ export default function TripOverview() {
           }
         }
         setDays(fetchedDays)
+        setUpNext(await findUpNext(fetchedDays))
       } while (reloadPendingRef.current)
     } finally {
       loadingRef.current = false
@@ -134,11 +160,8 @@ export default function TripOverview() {
     }, [load, version])
   )
 
-  function destinationFor(destinationId: string | null) {
-    return destinations.find((d) => d.id === destinationId) ?? null
-  }
-
   const placesById = useMemo(() => new Map(places.map((p) => [p.id, p])), [places])
+  const destinationsById = useMemo(() => new Map(destinations.map((d) => [d.id, d])), [destinations])
   const countdown = trip ? tripCountdown(trip) : null
 
   async function changeStartDate(startDate: string) {
@@ -230,11 +253,6 @@ export default function TripOverview() {
     }
   }
 
-  async function setDayDestination(dayId: string, destinationId: string | null) {
-    await updateDayDestination(dayId, destinationId)
-    await load()
-  }
-
   async function addIdea() {
     const trimmed = ideaTitle.trim()
     if (!trimmed || !session?.user || !id) return
@@ -275,12 +293,11 @@ export default function TripOverview() {
     setAuditError(null)
     setAuditing(true)
     try {
-      const flags = await provider.auditTrip({ tripId: id })
-      for (const flag of flags) {
+      const newFlags = await provider.auditTrip({ tripId: id })
+      for (const flag of newFlags) {
         await createFlag(id, flag)
       }
       await load()
-      router.push({ pathname: '/trip/[id]/review', params: { id } })
     } catch (e) {
       if (e instanceof CapabilityError) {
         setAuditError(e.message)
@@ -299,335 +316,367 @@ export default function TripOverview() {
   const riskyDays = pendingDateChange?.plan.daysToRemove.filter(hasDayContent) ?? []
   const emptyDroppedCount = (pendingDateChange?.plan.daysToRemove.length ?? 0) - riskyDays.length
 
+  const avatarInitial = session?.user?.email?.trim().charAt(0).toUpperCase() || null
+  const upNextPlace = upNext?.item.place_id ? placesById.get(upNext.item.place_id) : null
+  const upNextDestination = upNext ? destinationsById.get(upNext.day.destination_id ?? '') ?? null : null
+  const visibleFlags = flags.slice(0, 3)
+
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: colors.bg }]}>
-      <FlatList
-        data={days}
-        keyExtractor={(d) => d.id}
-        contentContainerStyle={styles.list}
-        ListHeaderComponent={
-          <>
-            <View style={[styles.hero, { backgroundColor: colors.hero }]}>
-              <View style={styles.heroHeader}>
+      <ScrollView contentContainerStyle={styles.list}>
+        <View style={[styles.hero, { backgroundColor: colors.hero }]}>
+          <View style={styles.heroHeader}>
+            <Text
+              variant='bodyMedium'
+              size='label'
+              color='rgba(255,255,255,0.85)'
+              onPress={() => router.back()}
+              style={{ padding: spacing.sm }}
+            >
+              ← Trips
+            </Text>
+            <View style={styles.heroHeaderRight}>
+              <SyncIndicator />
+              {avatarInitial ? (
+                <View style={styles.avatar}>
+                  <Text size='label' color='#fff'>
+                    {avatarInitial}
+                  </Text>
+                </View>
+              ) : null}
+              {reviewCount > 0 ? (
                 <Text
                   variant='bodyMedium'
                   size='label'
-                  color='rgba(255,255,255,0.85)'
-                  onPress={() => router.back()}
+                  color={colors.booking}
+                  accessibilityLabel={`Review, ${reviewCount} item${reviewCount === 1 ? '' : 's'} need attention`}
+                  onPress={() => router.push({ pathname: '/trip/[id]/review', params: { id } })}
                   style={{ padding: spacing.sm }}
                 >
-                  ← Trips
+                  Review · {reviewCount}
                 </Text>
-                {reviewCount > 0 ? (
-                  <Text
-                    variant='bodyMedium'
-                    size='label'
-                    color={colors.booking}
-                    accessibilityLabel={`Review, ${reviewCount} item${reviewCount === 1 ? '' : 's'} need attention`}
-                    onPress={() => router.push({ pathname: '/trip/[id]/review', params: { id } })}
-                    style={{ padding: spacing.sm }}
-                  >
-                    Review · {reviewCount}
-                  </Text>
-                ) : null}
-              </View>
+              ) : null}
+            </View>
+          </View>
 
-              <View style={styles.heroTop}>
-                <View style={{ flex: 1 }}>
-                  <Text variant='display' size='hero' color='#fff'>
-                    {trip?.title ?? ' '}
-                  </Text>
-                  <TextInput
-                    value={subtitleDraft ?? trip?.subtitle ?? ''}
-                    onChangeText={setSubtitleDraft}
-                    onBlur={() => saveSubtitle(subtitleDraft ?? trip?.subtitle ?? '')}
-                    placeholder='Add a description…'
-                    placeholderTextColor='rgba(255,255,255,0.55)'
-                    multiline
-                    style={styles.subtitleInput}
-                  />
-                  {subtitleError ? (
-                    <Text variant='bodySemibold' color='#fff' size='small' style={{ marginTop: spacing.xs }}>
-                      {subtitleError}
-                    </Text>
-                  ) : null}
-                </View>
-
-                {countdown ? (
-                  <View style={styles.countdown}>
-                    <Text variant='display' size='count' color={colors.booking}>
-                      {countdown.count}
-                    </Text>
-                    <Text size='label' color='rgba(255,255,255,0.8)'>
-                      {countdown.label}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-
-              {days.length > 0 ? (
-                <View style={styles.heroStrip}>
-                  <DayStrip tripId={id ?? ''} days={days} destinations={destinations} />
-                  <DayStripLegend destinations={destinations} />
-                </View>
+          <View style={styles.heroTop}>
+            <View style={{ flex: 1 }}>
+              <Text variant='display' size='hero' color='#fff'>
+                {trip?.title ?? ' '}
+              </Text>
+              <TextInput
+                value={subtitleDraft ?? trip?.subtitle ?? ''}
+                onChangeText={setSubtitleDraft}
+                onBlur={() => saveSubtitle(subtitleDraft ?? trip?.subtitle ?? '')}
+                placeholder='Add a description…'
+                placeholderTextColor='rgba(255,255,255,0.55)'
+                multiline
+                style={styles.subtitleInput}
+              />
+              {subtitleError ? (
+                <Text variant='bodySemibold' color='#fff' size='small' style={{ marginTop: spacing.xs }}>
+                  {subtitleError}
+                </Text>
               ) : null}
             </View>
 
-            {provider.available && provider.supports('auditTrip') ? (
-              <View style={styles.auditRow}>
-                <Button title='Check my trip' variant='ghost' onPress={checkTrip} loading={auditing} />
-                {auditError ? (
-                  <Text color={colors.blocker} size='small' style={{ marginTop: spacing.xs }}>
-                    {auditError}
-                  </Text>
-                ) : null}
+            {countdown ? (
+              <View style={styles.countdown}>
+                <Text variant='display' size='count' color={colors.booking}>
+                  {countdown.count}
+                </Text>
+                <Text size='label' color='rgba(255,255,255,0.8)'>
+                  {countdown.label}
+                </Text>
               </View>
             ) : null}
+          </View>
 
-            {trip ? (
-              <View style={[styles.panel, { borderColor: colors.line }]}>
-                <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
-                  Trip dates
+          {days.length > 0 ? (
+            <View style={styles.heroStrip}>
+              <DayStrip tripId={id ?? ''} days={days} destinations={destinations} />
+              <DayStripLegend destinations={destinations} />
+            </View>
+          ) : null}
+        </View>
+
+        {provider.available && provider.supports('auditTrip') ? (
+          <View style={styles.auditRow}>
+            <Button title='Check my trip' variant='ghost' onPress={checkTrip} loading={auditing} />
+            {auditError ? (
+              <Text color={colors.blocker} size='small' style={{ marginTop: spacing.xs }}>
+                {auditError}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+
+        {visibleFlags.length > 0 ? (
+          <View style={[styles.panel, { borderColor: colors.line }]}>
+            <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
+              Needs your attention
+            </Text>
+            <View style={{ gap: spacing.sm }}>
+              {visibleFlags.map((flag) => {
+                const severity = severityColors(colors, flag.severity)
+                return (
+                  <Pressable
+                    key={flag.id}
+                    accessibilityRole='button'
+                    onPress={() => router.push({ pathname: '/trip/[id]/review', params: { id } })}
+                    style={[styles.flagCard, { backgroundColor: severity.bg }]}
+                  >
+                    <Text size='label' color={severity.fg}>
+                      {SEVERITY_LABELS[flag.severity] ?? flag.severity}
+                    </Text>
+                    <Text variant='bodyMedium' size='body' style={{ marginTop: spacing.xs }}>
+                      {flag.title}
+                    </Text>
+                    <Text size='small' color={colors.soft} style={{ marginTop: spacing.xs }}>
+                      {flag.body}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+            {flags.length > visibleFlags.length ? (
+              <Text
+                variant='bodyMedium'
+                size='small'
+                color={colors.soft}
+                onPress={() => router.push({ pathname: '/trip/[id]/review', params: { id } })}
+                style={{ marginTop: spacing.sm }}
+              >
+                See all {flags.length} in Review
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+
+        {upNext ? (
+          <View style={[styles.panel, { borderColor: colors.line }]}>
+            <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
+              Up next
+            </Text>
+            <Pressable
+              accessibilityRole='button'
+              onPress={() => router.push(`/trip/${id}/day/${upNext.day.id}`)}
+              style={[styles.upNextCard, { borderLeftColor: upNextDestination?.accent ?? colors.line }]}
+            >
+              <Text variant='bodyMedium' size='body'>
+                {upNextPlace ? upNextPlace.name : upNext.item.text}
+              </Text>
+              <Text size='small' color={colors.soft} style={{ marginTop: spacing.xs }}>
+                {formatDateLong(upNext.day.date)}
+                {upNextDestination ? ` · ${upNextDestination.name}` : ''}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {trip ? (
+          <View style={[styles.panel, { borderColor: colors.line }]}>
+            <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
+              Trip dates
+            </Text>
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <DateField label='Start' value={trip.start_date} onChange={changeStartDate} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <DateField
+                  label='End'
+                  value={trip.end_date}
+                  onChange={changeEndDate}
+                  minimumDate={trip.start_date}
+                />
+              </View>
+            </View>
+            {datesError ? (
+              <Text color={colors.blocker} size='small' style={{ marginTop: spacing.sm }}>
+                {datesError}
+              </Text>
+            ) : null}
+
+            {pendingDateChange ? (
+              <View style={[styles.confirm, { borderColor: colors.blocker }]}>
+                <Text size='small'>
+                  {riskyDays.length === 1
+                    ? 'This range drops a day that already has something on it:'
+                    : `This range drops ${riskyDays.length} days that already have something on them:`}
                 </Text>
-                <View style={styles.row}>
-                  <View style={{ flex: 1 }}>
-                    <DateField label='Start' value={trip.start_date} onChange={changeStartDate} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <DateField
-                      label='End'
-                      value={trip.end_date}
-                      onChange={changeEndDate}
-                      minimumDate={trip.start_date}
-                    />
-                  </View>
-                </View>
-                {datesError ? (
-                  <Text color={colors.blocker} size='small' style={{ marginTop: spacing.sm }}>
-                    {datesError}
+                <Text size='small' color={colors.soft}>
+                  {riskyDays.map((d) => d.date).join(', ')}
+                </Text>
+                {emptyDroppedCount > 0 ? (
+                  <Text size='small' color={colors.soft}>
+                    Plus {emptyDroppedCount} empty day{emptyDroppedCount === 1 ? '' : 's'} with nothing on{' '}
+                    {emptyDroppedCount === 1 ? 'it' : 'them'}.
                   </Text>
                 ) : null}
+                <View style={[styles.row, { marginTop: spacing.sm }]}>
+                  <Button
+                    title='Drop them'
+                    onPress={() =>
+                      commitDateChange(
+                        pendingDateChange.startDate,
+                        pendingDateChange.endDate,
+                        pendingDateChange.plan
+                      )
+                    }
+                  />
+                  <Button title='Cancel' variant='ghost' onPress={cancelDateChange} />
+                </View>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
 
-                {pendingDateChange ? (
-                  <View style={[styles.confirm, { borderColor: colors.blocker }]}>
-                    <Text size='small'>
-                      {riskyDays.length === 1
-                        ? 'This range drops a day that already has something on it:'
-                        : `This range drops ${riskyDays.length} days that already have something on them:`}
+        <View style={[styles.panel, { borderColor: colors.line }]}>
+          <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
+            Add a destination
+          </Text>
+          <View style={styles.row}>
+            <TextInput
+              value={destinationName}
+              onChangeText={setDestinationName}
+              placeholder='City or region'
+              placeholderTextColor={colors.soft}
+              style={[styles.input, { borderColor: colors.line, color: colors.ink }]}
+            />
+            <Button
+              title='Add'
+              onPress={addDestination}
+              loading={addingDestination}
+              disabled={!destinationName.trim()}
+            />
+          </View>
+          {destinationError ? (
+            <Text color={colors.blocker} size='small' style={{ marginTop: spacing.sm }}>
+              {destinationError}
+            </Text>
+          ) : null}
+
+          {destinations.length > 0 ? (
+            <View style={[styles.chipRow, { marginTop: spacing.sm }]}>
+              {destinations.map((d) => (
+                <View key={d.id} style={[styles.chip, { borderColor: d.accent }]}>
+                  <View style={[styles.chipDot, { backgroundColor: d.accent }]} />
+                  <Text size='small'>{d.name}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </View>
+
+        <View style={[styles.panel, { borderColor: colors.line }]}>
+          <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
+            Ideas
+          </Text>
+          <Text size='small' color={colors.soft} style={{ marginBottom: spacing.sm }}>
+            Things worth doing that aren&apos;t on a day yet.
+          </Text>
+
+          <TextInput
+            value={ideaTitle}
+            onChangeText={setIdeaTitle}
+            placeholder='Idea'
+            placeholderTextColor={colors.soft}
+            style={[styles.input, { flex: undefined, borderColor: colors.line, color: colors.ink, marginBottom: spacing.sm }]}
+          />
+
+          {places.length > 0 ? (
+            <View style={[styles.chipRow, { marginBottom: spacing.sm }]}>
+              {places.map((place) => {
+                const selected = ideaPlaceId === place.id
+                return (
+                  <Pressable
+                    key={place.id}
+                    accessibilityRole='button'
+                    accessibilityState={{ selected }}
+                    onPress={() => setIdeaPlaceId(selected ? null : place.id)}
+                    style={[
+                      styles.chip,
+                      { borderColor: colors.line, backgroundColor: selected ? colors.red : 'transparent' },
+                    ]}
+                  >
+                    <Text size='small' color={selected ? '#fff' : colors.ink}>
+                      {place.name}
                     </Text>
-                    <Text size='small' color={colors.soft}>
-                      {riskyDays.map((d) => d.date).join(', ')}
+                  </Pressable>
+                )
+              })}
+            </View>
+          ) : null}
+
+          <TextInput
+            value={ideaNote}
+            onChangeText={setIdeaNote}
+            placeholder='Note (optional)'
+            placeholderTextColor={colors.soft}
+            multiline
+            style={[
+              styles.input,
+              styles.noteInput,
+              { flex: undefined, borderColor: colors.line, color: colors.ink, marginBottom: spacing.sm },
+            ]}
+          />
+
+          <Button title='Add idea' onPress={addIdea} loading={addingIdea} disabled={!ideaTitle.trim()} />
+
+          {ideaError ? (
+            <Text color={colors.blocker} size='small' style={{ marginTop: spacing.sm }}>
+              {ideaError}
+            </Text>
+          ) : null}
+
+          {ideas.length > 0 ? (
+            <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
+              {ideas.map((idea) => {
+                const linkedPlace = idea.place_id ? placesById.get(idea.place_id) : null
+                return (
+                  <View key={idea.id} style={[styles.ideaCard, { borderColor: colors.line }]}>
+                    <Text variant='bodyMedium' size='body'>
+                      {idea.title}
                     </Text>
-                    {emptyDroppedCount > 0 ? (
-                      <Text size='small' color={colors.soft}>
-                        Plus {emptyDroppedCount} empty day{emptyDroppedCount === 1 ? '' : 's'} with nothing on{' '}
-                        {emptyDroppedCount === 1 ? 'it' : 'them'}.
+                    {idea.note ? (
+                      <Text size='small' color={colors.soft} style={{ marginTop: spacing.xs }}>
+                        {idea.note}
                       </Text>
                     ) : null}
-                    <View style={[styles.row, { marginTop: spacing.sm }]}>
-                      <Button
-                        title='Drop them'
-                        onPress={() =>
-                          commitDateChange(
-                            pendingDateChange.startDate,
-                            pendingDateChange.endDate,
-                            pendingDateChange.plan
-                          )
-                        }
-                      />
-                      <Button title='Cancel' variant='ghost' onPress={cancelDateChange} />
-                    </View>
+                    {linkedPlace ? (
+                      <Text size='small' color={colors.soft} style={{ marginTop: spacing.xs }}>
+                        {linkedPlace.name}
+                      </Text>
+                    ) : null}
+                    <Button
+                      title='Remove'
+                      variant='ghost'
+                      onPress={() => removeIdea(idea.id)}
+                      accessibilityLabel={`Remove ${idea.title}`}
+                      style={{ marginTop: spacing.sm, alignSelf: 'flex-start' }}
+                    />
                   </View>
-                ) : null}
-              </View>
-            ) : null}
-
-            <View style={[styles.panel, { borderColor: colors.line }]}>
-              <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
-                Add a destination
-              </Text>
-              <View style={styles.row}>
-                <TextInput
-                  value={destinationName}
-                  onChangeText={setDestinationName}
-                  placeholder='City or region'
-                  placeholderTextColor={colors.soft}
-                  style={[styles.input, { borderColor: colors.line, color: colors.ink }]}
-                />
-                <Button
-                  title='Add'
-                  onPress={addDestination}
-                  loading={addingDestination}
-                  disabled={!destinationName.trim()}
-                />
-              </View>
-              {destinationError ? (
-                <Text color={colors.blocker} size='small' style={{ marginTop: spacing.sm }}>
-                  {destinationError}
-                </Text>
-              ) : null}
-
-              {destinations.length > 0 ? (
-                <View style={[styles.chipRow, { marginTop: spacing.sm }]}>
-                  {destinations.map((d) => (
-                    <View key={d.id} style={[styles.chip, { borderColor: d.accent }]}>
-                      <View style={[styles.chipDot, { backgroundColor: d.accent }]} />
-                      <Text size='small'>{d.name}</Text>
-                    </View>
-                  ))}
-                </View>
-              ) : null}
+                )
+              })}
             </View>
+          ) : null}
+        </View>
+      </ScrollView>
 
-            <View style={[styles.panel, { borderColor: colors.line }]}>
-              <Text variant='bodyMedium' size='label' style={{ marginBottom: spacing.sm }}>
-                Ideas
-              </Text>
-              <Text size='small' color={colors.soft} style={{ marginBottom: spacing.sm }}>
-                Things worth doing that aren&apos;t on a day yet.
-              </Text>
-
-              <TextInput
-                value={ideaTitle}
-                onChangeText={setIdeaTitle}
-                placeholder='Idea'
-                placeholderTextColor={colors.soft}
-                style={[styles.input, { flex: undefined, borderColor: colors.line, color: colors.ink, marginBottom: spacing.sm }]}
-              />
-
-              {places.length > 0 ? (
-                <View style={[styles.chipRow, { marginBottom: spacing.sm }]}>
-                  {places.map((place) => {
-                    const selected = ideaPlaceId === place.id
-                    return (
-                      <Pressable
-                        key={place.id}
-                        accessibilityRole='button'
-                        accessibilityState={{ selected }}
-                        onPress={() => setIdeaPlaceId(selected ? null : place.id)}
-                        style={[
-                          styles.chip,
-                          { borderColor: colors.line, backgroundColor: selected ? colors.red : 'transparent' },
-                        ]}
-                      >
-                        <Text size='small' color={selected ? '#fff' : colors.ink}>
-                          {place.name}
-                        </Text>
-                      </Pressable>
-                    )
-                  })}
-                </View>
-              ) : null}
-
-              <TextInput
-                value={ideaNote}
-                onChangeText={setIdeaNote}
-                placeholder='Note (optional)'
-                placeholderTextColor={colors.soft}
-                multiline
-                style={[
-                  styles.input,
-                  styles.noteInput,
-                  { flex: undefined, borderColor: colors.line, color: colors.ink, marginBottom: spacing.sm },
-                ]}
-              />
-
-              <Button title='Add idea' onPress={addIdea} loading={addingIdea} disabled={!ideaTitle.trim()} />
-
-              {ideaError ? (
-                <Text color={colors.blocker} size='small' style={{ marginTop: spacing.sm }}>
-                  {ideaError}
-                </Text>
-              ) : null}
-
-              {ideas.length > 0 ? (
-                <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
-                  {ideas.map((idea) => {
-                    const linkedPlace = idea.place_id ? placesById.get(idea.place_id) : null
-                    return (
-                      <View key={idea.id} style={[styles.ideaCard, { borderColor: colors.line }]}>
-                        <Text variant='bodyMedium' size='body'>
-                          {idea.title}
-                        </Text>
-                        {idea.note ? (
-                          <Text size='small' color={colors.soft} style={{ marginTop: spacing.xs }}>
-                            {idea.note}
-                          </Text>
-                        ) : null}
-                        {linkedPlace ? (
-                          <Text size='small' color={colors.soft} style={{ marginTop: spacing.xs }}>
-                            {linkedPlace.name}
-                          </Text>
-                        ) : null}
-                        <Button
-                          title='Remove'
-                          variant='ghost'
-                          onPress={() => removeIdea(idea.id)}
-                          accessibilityLabel={`Remove ${idea.title}`}
-                          style={{ marginTop: spacing.sm, alignSelf: 'flex-start' }}
-                        />
-                      </View>
-                    )
-                  })}
-                </View>
-              ) : null}
-            </View>
-          </>
-        }
-        ListEmptyComponent={
-          <Text color={colors.soft} style={{ padding: spacing.lg, textAlign: 'center' }}>
-            Set trip dates above to get a day for each date.
+      {provider.available && provider.supports('askTrip') ? (
+        <Pressable
+          accessibilityRole='button'
+          accessibilityLabel='Ask Wayfare'
+          onPress={() => router.push(`/trip/${id}/ask`)}
+          style={[styles.askButton, { backgroundColor: colors.red }]}
+        >
+          <Ionicons name='sparkles' size={16} color='#fff' />
+          <Text variant='bodySemibold' color='#fff' size='small'>
+            Ask Wayfare
           </Text>
-        }
-        renderItem={({ item }) => {
-          const destination = destinationFor(item.destination_id)
-          return (
-            <View
-              style={[styles.dayRow, { borderColor: colors.line, borderLeftColor: destination?.accent ?? colors.line }]}
-            >
-              {/* A button can't contain another button -- on web, accessibilityRole='button'
-                  renders a real <button> tag, and the destination chips below are buttons
-                  of their own, so the open-day tap target has to be a sibling of the chip
-                  row rather than its ancestor. */}
-              <Pressable
-                accessibilityRole='button'
-                accessibilityLabel={`Open ${formatDateLong(item.date)}`}
-                onPress={() => router.push(`/trip/${id}/day/${item.id}`)}
-                style={[styles.dayRowHeader, { minHeight: minTouchTarget }]}
-              >
-                <Text variant='bodySemibold' size='body'>
-                  {formatDateLong(item.date)}
-                </Text>
-                <Text color={colors.soft}>›</Text>
-              </Pressable>
-              {destinations.length > 0 ? (
-                <View style={[styles.chipRow, { marginTop: spacing.xs }]}>
-                  {destinations.map((d) => {
-                    const selected = item.destination_id === d.id
-                    return (
-                      <Pressable
-                        key={d.id}
-                        accessibilityRole='button'
-                        accessibilityState={{ selected }}
-                        onPress={() => setDayDestination(item.id, selected ? null : d.id)}
-                        style={[
-                          styles.chip,
-                          { borderColor: d.accent, backgroundColor: selected ? d.accent : 'transparent' },
-                        ]}
-                      >
-                        {selected ? null : <View style={[styles.chipDot, { backgroundColor: d.accent }]} />}
-                        <Text size='small' color={selected ? '#fff' : colors.ink}>
-                          {d.name}
-                        </Text>
-                      </Pressable>
-                    )
-                  })}
-                </View>
-              ) : null}
-            </View>
-          )
-        }}
-      />
+        </Pressable>
+      ) : null}
     </SafeAreaView>
   )
 }
@@ -636,6 +685,17 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   hero: { marginHorizontal: -spacing.lg, paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.lg },
   heroHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroHeaderRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  avatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.3)',
+  },
   heroTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, marginTop: spacing.sm },
   subtitleInput: {
     fontFamily: fonts.body,
@@ -649,6 +709,8 @@ const styles = StyleSheet.create({
   heroStrip: { marginTop: spacing.md },
   auditRow: { paddingHorizontal: spacing.lg, marginTop: spacing.md, alignItems: 'flex-start' },
   panel: { marginBottom: spacing.lg, padding: spacing.md, borderWidth: 1, borderRadius: radius.panel },
+  flagCard: { padding: spacing.md, borderRadius: radius.card },
+  upNextCard: { padding: spacing.md, borderLeftWidth: 4, borderRadius: radius.card },
   row: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   input: {
     flex: 1,
@@ -679,12 +741,20 @@ const styles = StyleSheet.create({
   },
   chipDot: { width: 8, height: 8, borderRadius: 4 },
   list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.sm },
-  dayRow: {
-    padding: spacing.md,
-    borderWidth: 1,
-    borderLeftWidth: 4,
-    borderRadius: radius.card,
-    gap: spacing.hairline,
+  askButton: {
+    position: 'absolute',
+    right: spacing.lg,
+    bottom: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    minHeight: minTouchTarget,
+    borderRadius: radius.chip,
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
   },
-  dayRowHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 })

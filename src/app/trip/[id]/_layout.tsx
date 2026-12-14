@@ -15,6 +15,7 @@ export default function TripLayout() {
       <Stack.Screen name='(tabs)' />
       <Stack.Screen name='day/[dayId]' />
       <Stack.Screen name='review' />
+      <Stack.Screen name='ask' />
     </Stack>
   )
 }

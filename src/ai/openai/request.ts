@@ -131,3 +131,63 @@ export async function runOpenAiStructuredRequest<T extends z.ZodType>(
     usage: { inputTokens: parsed.usage?.input_tokens ?? 0, outputTokens: parsed.usage?.output_tokens ?? 0 },
   }
 }
+
+type TextRequestInput = {
+  apiKey: string
+  capability: AiCapability
+  systemPrompt: string
+  cachedContext: string
+  userMessage: string
+}
+
+/** Plain-text sibling of runOpenAiStructuredRequest, for askTrip -- no text.format, since the answer is prose. */
+export async function runOpenAiTextRequest(input: TextRequestInput): Promise<string> {
+  const body = {
+    model: MODEL,
+    input: [
+      { role: 'system', content: `${input.systemPrompt}\n\n${input.cachedContext}` },
+      { role: 'user', content: input.userMessage },
+    ],
+  }
+
+  let res: Response
+  try {
+    res = await fetch('https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${input.apiKey}` },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    throw new CapabilityError('network', 'Could not reach OpenAI. Check your connection.')
+  }
+
+  if (!res.ok) {
+    throw await classifyCapabilityHttpError(res, 'OpenAI')
+  }
+
+  const parsed = (await res.json()) as ResponsesApiResponse
+
+  const message = parsed.output.find((item): item is { type: 'message'; content: ResponseContentItem[] } => item.type === 'message')
+  const refusal = message?.content.find((c): c is { type: 'refusal'; refusal: string } => c.type === 'refusal')
+  if (refusal) {
+    throw new CapabilityError('refusal', refusal.refusal || 'OpenAI declined to answer this one.')
+  }
+
+  const outputText = message?.content.find((c): c is { type: 'output_text'; text: string } => c.type === 'output_text')?.text
+
+  await recordUsage({
+    provider: 'openai',
+    capability: input.capability,
+    model: MODEL,
+    inputTokens: parsed.usage?.input_tokens ?? 0,
+    outputTokens: parsed.usage?.output_tokens ?? 0,
+    estimatedCostUsd: estimateCostUsd(MODEL, parsed.usage?.input_tokens ?? 0, parsed.usage?.output_tokens ?? 0),
+    status: outputText ? 'ok' : 'error',
+  })
+
+  if (!outputText) {
+    throw new CapabilityError('schema', 'OpenAI returned no answer.')
+  }
+
+  return outputText
+}

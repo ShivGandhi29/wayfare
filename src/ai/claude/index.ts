@@ -1,12 +1,13 @@
 import { Platform } from 'react-native'
 
+import { ASK_TRIP_SYSTEM_PROMPT } from '../capabilities/ask-trip'
 import { AUDIT_TRIP_SYSTEM_PROMPT, AuditTripOutputSchema } from '../capabilities/audit-trip'
 import { buildDraftDayRequest, DRAFT_DAY_SYSTEM_PROMPT, DraftDayOutputSchema, sanitizeDraftDaySuggestions } from '../capabilities/draft-day'
 import { serializeTrip } from '../context'
 import { AiNotImplementedError } from '../errors'
 import type { AiCapability, AiProvider, DayItemDraft, DraftDayInput, KeyVerification, TripContext, TripFlag } from '../types'
 import { classifyVerificationResponse } from '../verify-key'
-import { runClaudeStructuredRequest } from './request'
+import { runClaudeStructuredRequest, runClaudeTextRequest } from './request'
 
 /**
  * Raw REST, not the @anthropic-ai/sdk package -- its own README states
@@ -62,6 +63,27 @@ async function draftDay(apiKey: string, input: DraftDayInput): Promise<DayItemDr
   return sanitizeDraftDaySuggestions(data.items, allowedPlaceIds)
 }
 
+/**
+ * Not streamed, despite onDelta in the AiProvider signature -- the Phase 6
+ * plan flagged RN fetch's ReadableStream support as needing a live check
+ * before committing to SSE, and a single-shot call still gives a fully
+ * working capability. onDelta fires once with the complete answer, so a
+ * caller written for real streaming still works, just without the
+ * token-by-token updates until that check happens.
+ */
+async function askTrip(apiKey: string, input: { question: string; ctx: TripContext }, onDelta: (s: string) => void): Promise<string> {
+  const cachedContext = await serializeTrip(input.ctx)
+  const text = await runClaudeTextRequest({
+    apiKey,
+    capability: 'askTrip',
+    systemPrompt: ASK_TRIP_SYSTEM_PROMPT,
+    cachedContext,
+    userMessage: input.question,
+  })
+  onDelta(text)
+  return text
+}
+
 export function createClaudeProvider(apiKey: string): AiProvider {
   function notImplemented(capability: AiCapability): never {
     throw new AiNotImplementedError(capability)
@@ -70,12 +92,12 @@ export function createClaudeProvider(apiKey: string): AiProvider {
   return {
     id: 'claude',
     available: true,
-    supports: (capability) => capability === 'auditTrip' || capability === 'draftDay',
+    supports: (capability) => capability === 'auditTrip' || capability === 'draftDay' || capability === 'askTrip',
     auditTrip: (ctx) => auditTrip(apiKey, ctx),
     draftDay: (input) => draftDay(apiKey, input),
     parseBooking: () => notImplemented('parseBooking'),
     enrichPlace: () => notImplemented('enrichPlace'),
     draftChecklist: () => notImplemented('draftChecklist'),
-    askTrip: () => notImplemented('askTrip'),
+    askTrip: (input, onDelta) => askTrip(apiKey, input, onDelta),
   }
 }
